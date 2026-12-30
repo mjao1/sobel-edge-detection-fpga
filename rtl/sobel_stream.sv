@@ -9,6 +9,8 @@ module sobel_stream #(
     input  logic        abort_i,
     input  logic [15:0] width_i,
     input  logic [15:0] height_i,
+    input  logic [31:0] pixel_total_i,
+    input  logic [31:0] pixel_total_m1_i,
     input  logic [7:0]  threshold_i,
     input  logic        pixel_valid_i,
     input  logic [7:0]  pixel_i,
@@ -68,6 +70,7 @@ module sobel_stream #(
     logic [15:0] out_y_q;
     logic [31:0] out_cnt_q;
     (* use_dsp = "no" *) logic [31:0] pixel_total_q;
+    (* use_dsp = "no" *) logic [31:0] pixel_total_m1_q;
     logic more_pixels_q;
     logic last_pixel_q;
     logic is_border_q;
@@ -162,7 +165,7 @@ module sobel_stream #(
             out_y_d = 16'd0;
             out_cnt_d = 32'd0;
             more_pixels_d = 1'b1;
-            last_pixel_d = (({16'd0, width_i} * {16'd0, height_i}) == 32'd1);
+            last_pixel_d = (pixel_total_m1_i == 32'd0);
             is_border_d = 1'b1;
             result_match_d = 1'b0;
         end else if (frame_active_q) begin
@@ -226,7 +229,7 @@ module sobel_stream #(
 
             if (frame_active_d) begin
                 more_pixels_d = (out_cnt_d < pixel_total_q);
-                last_pixel_d = (out_cnt_d == (pixel_total_q - 32'd1));
+                last_pixel_d = (out_cnt_d == pixel_total_m1_q);
                 is_border_d = (out_x_d == 16'd0) || (out_y_d == 16'd0)
                            || (out_x_d == width_q - 16'd1) || (out_y_d == height_q - 16'd1);
                 result_match_d = result_valid_d && (result_x_d == out_x_d) && (result_y_d == out_y_d);
@@ -289,6 +292,7 @@ module sobel_stream #(
             out_y_q        <= 16'd0;
             out_cnt_q      <= 32'd0;
             pixel_total_q  <= 32'd0;
+            pixel_total_m1_q <= 32'd0;
             more_pixels_q  <= 1'b0;
             last_pixel_q   <= 1'b0;
             is_border_q    <= 1'b0;
@@ -319,7 +323,8 @@ module sobel_stream #(
                 width_q       <= width_i;
                 height_q      <= height_i;
                 threshold_q   <= threshold_i;
-                pixel_total_q <= {16'd0, width_i} * {16'd0, height_i};
+                pixel_total_q <= pixel_total_i;
+                pixel_total_m1_q <= pixel_total_m1_i;
                 overflow_o    <= 1'b0;
             end
 

@@ -24,6 +24,8 @@ module frame_ctrl #(
     output logic [15:0] width_o,
     output logic [15:0] height_o,
     output logic [7:0]  threshold_o,
+    output logic [31:0] pixel_total_o,
+    output logic [31:0] pixel_total_m1_o,
     output logic        abort_o
 );
 
@@ -48,6 +50,9 @@ module frame_ctrl #(
     logic [7:0] threshold_q;
     logic [31:0] pixel_cnt_q;
     (* use_dsp = "no" *) logic [31:0] pixel_total_q;
+    (* use_dsp = "no" *) logic [31:0] pixel_total_m1_q;
+    logic pixel_total_valid_q;
+    (* use_dsp = "no" *) logic [31:0] pixel_product;
     logic [7:0] pixel_hold_q;
     logic pixel_hold_valid_q;
     logic [7:0] rx_hold_q;
@@ -83,6 +88,9 @@ module frame_ctrl #(
     assign width_o = width_q;
     assign height_o = height_q;
     assign threshold_o = threshold_q;
+    assign pixel_total_o = pixel_total_q;
+    assign pixel_total_m1_o = pixel_total_m1_q;
+    assign pixel_product = {16'd0, width_q} * {16'd0, height_q};
 
     always_comb begin
         state_d = state_q;
@@ -159,7 +167,7 @@ module frame_ctrl #(
             ST_THRESH: begin
                 if (rx_take) begin
                     threshold_d = rx_hold_q;
-                    if ((width_q != 16'd0) && (width_q <= MAX_WIDTH[15:0]) &&
+                    if (pixel_total_valid_q && (width_q != 16'd0) && (width_q <= MAX_WIDTH[15:0]) &&
                         (height_q != 16'd0) && (height_q <= MAX_HEIGHT[15:0])) begin
                         pixel_cnt_d = 32'd0;
                         frame_start_d = 1'b1;
@@ -171,10 +179,10 @@ module frame_ctrl #(
             end
 
             ST_PIXELS: begin
-                if (rx_take) begin
+                if (rx_take && pixel_total_valid_q) begin
                     pixel_hold_d = rx_hold_q;
                     pixel_hold_valid_d = 1'b1;
-                    if (pixel_cnt_q == pixel_total_q - 32'd1) begin
+                    if (pixel_cnt_q == pixel_total_m1_q) begin
                         state_d = ST_WAIT_DONE;
                     end else begin
                         pixel_cnt_d = pixel_cnt_q + 32'd1;
@@ -217,6 +225,8 @@ module frame_ctrl #(
             threshold_q        <= 8'd0;
             pixel_cnt_q        <= 32'd0;
             pixel_total_q      <= 32'd0;
+            pixel_total_m1_q   <= 32'd0;
+            pixel_total_valid_q <= 1'b0;
             pixel_hold_q       <= 8'd0;
             pixel_hold_valid_q <= 1'b0;
             rx_hold_q          <= 8'd0;
@@ -230,10 +240,12 @@ module frame_ctrl #(
             height_q           <= height_d;
             threshold_q        <= threshold_d;
             pixel_cnt_q        <= pixel_cnt_d;
-            if ((state_q == ST_THRESH) && rx_take &&
-                (width_q != 16'd0) && (width_q <= MAX_WIDTH[15:0]) &&
-                (height_q != 16'd0) && (height_q <= MAX_HEIGHT[15:0])) begin
-                pixel_total_q <= {16'd0, width_q} * {16'd0, height_q};
+            if (state_q == ST_THRESH) begin
+                pixel_total_q <= pixel_product;
+                pixel_total_m1_q <= pixel_product - 32'd1;
+                pixel_total_valid_q <= 1'b1;
+            end else if (state_q == ST_SYNC) begin
+                pixel_total_valid_q <= 1'b0;
             end
             pixel_hold_q       <= pixel_hold_d;
             pixel_hold_valid_q <= pixel_hold_valid_d;

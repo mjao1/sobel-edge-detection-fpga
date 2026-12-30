@@ -30,6 +30,8 @@ module fpga_top #(
     logic [15:0] width;
     logic [15:0] height;
     logic [7:0] threshold;
+    logic [31:0] pixel_total;
+    logic [31:0] pixel_total_m1;
     logic frame_done;
     logic frame_done_q;
     logic frame_abort;
@@ -79,6 +81,8 @@ module fpga_top #(
         .width_o(width),
         .height_o(height),
         .threshold_o(threshold),
+        .pixel_total_o(pixel_total),
+        .pixel_total_m1_o(pixel_total_m1),
         .abort_o(frame_abort)
     );
 
@@ -91,6 +95,8 @@ module fpga_top #(
         .abort_i(frame_abort),
         .width_i(width),
         .height_i(height),
+        .pixel_total_i(pixel_total),
+        .pixel_total_m1_i(pixel_total_m1),
         .threshold_i(threshold),
         .pixel_valid_i(pixel_valid),
         .pixel_i(pixel_data),
