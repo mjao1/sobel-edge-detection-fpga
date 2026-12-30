@@ -58,6 +58,14 @@ If the image is wider than 1280 or taller than 720, the host downscales it to fi
 
 Optional flags are `--resize WIDTHxHEIGHT` and `--show`. `--resize` cannot enlarge the source image. The host then fits the result inside 1280x720. `--threshold` defaults to 128 and must be in 0..255. `--output` defaults to `edges.png`.
 
+The same host is also available as a desktop window:
+
+```bash
+python sobel_gui.py
+```
+
+Choose the serial port, open an image, set the threshold, and press **Run**. **Save edges** writes the returned edge map.
+
 ## Project Structure
 
 ```
@@ -66,6 +74,7 @@ sobel-edge-detection-fpga/
 ├── constraints/         # Nexys A7 pin constraints
 ├── sim/                 # Icarus testbenches and the Python golden model
 ├── sobel_host.py        # Host that sends an image and saves the edge map
+├── sobel_gui.py         # Desktop window for the same host
 └── requirements.txt     # pyserial and Pillow
 ```
 
