@@ -105,6 +105,7 @@ class SobelGui:
         self.refresh_button.configure(state=state)
         self.threshold_box.configure(state=state)
         self.run_button.configure(state=state)
+        self.save_button.configure(state=state)
         self.port_box.configure(state="readonly" if enabled else tk.DISABLED)
 
     def refresh_ports(self) -> None:
