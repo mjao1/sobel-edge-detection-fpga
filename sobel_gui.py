@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Desktop GUI for the UART Sobel host."""
+
+from __future__ import annotations
+
+import queue
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+from PIL import Image, ImageTk
+from serial.tools import list_ports
+
+from sobel_host import prepare_image, send_frame, validate_threshold
+
+PREVIEW_W = 420
+PREVIEW_H = 320
+
+
+def list_serial_ports() -> list[str]:
+    return [port.device for port in list_ports.comports()]
+
+
+def fit_preview(img: Image.Image, max_w: int, max_h: int) -> Image.Image:
+    scale = min(max_w / img.width, max_h / img.height, 1.0)
+    size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
+    if size == (img.width, img.height):
+        return img
+    return img.resize(size)
+
+
+class SobelGui:
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.root.title("Sobel host")
+        self.input_path: str | None = None
+        self.source_size: tuple[int, int] | None = None
+        self.sent_image: Image.Image | None = None
+        self.edge_image: Image.Image | None = None
+        self.input_photo: ImageTk.PhotoImage | None = None
+        self.edge_photo: ImageTk.PhotoImage | None = None
+        self.busy = False
+        self.results: queue.Queue[tuple[str, object]] = queue.Queue()
+
+        controls = ttk.Frame(root, padding=8)
+        controls.pack(fill=tk.X)
+
+        ttk.Label(controls, text="Port").pack(side=tk.LEFT)
+        self.port_var = tk.StringVar()
+        self.port_box = ttk.Combobox(controls, textvariable=self.port_var, width=18, state="readonly")
+        self.port_box.pack(side=tk.LEFT, padx=4)
+        ttk.Button(controls, text="Refresh", command=self.refresh_ports).pack(side=tk.LEFT)
+
+        ttk.Button(controls, text="Open image", command=self.open_image).pack(side=tk.LEFT, padx=8)
+        ttk.Label(controls, text="Threshold").pack(side=tk.LEFT)
+        self.threshold_var = tk.StringVar(value="128")
+        self.threshold_box = ttk.Spinbox(
+            controls, from_=0, to=255, textvariable=self.threshold_var, width=5
+        )
+        self.threshold_box.pack(side=tk.LEFT, padx=4)
+
+        self.run_button = ttk.Button(controls, text="Run", command=self.run)
+        self.run_button.pack(side=tk.LEFT, padx=4)
+        self.save_button = ttk.Button(controls, text="Save edges", command=self.save_edges)
+        self.save_button.pack(side=tk.LEFT)
+
+        views = ttk.Frame(root, padding=8)
+        views.pack(fill=tk.BOTH, expand=True)
+        self.input_label = ttk.Label(views, text="Input", anchor=tk.CENTER)
+        self.input_label.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=4)
+        self.edge_label = ttk.Label(views, text="Edges", anchor=tk.CENTER)
+        self.edge_label.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=4)
+
+        self.status_var = tk.StringVar(value="Open an image and choose a serial port.")
+        ttk.Label(root, textvariable=self.status_var, padding=8).pack(fill=tk.X)
+
+        self.refresh_ports()
+        self.root.after(100, self.poll_results)
+
+    def refresh_ports(self) -> None:
+        ports = list_serial_ports()
+        self.port_box["values"] = ports
+        if ports and self.port_var.get() not in ports:
+            self.port_var.set(ports[0])
+        if not ports:
+            self.port_var.set("")
+
+    def open_image(self) -> None:
+        path = filedialog.askopenfilename(
+            title="Open image",
+            filetypes=[("Images", "*.png *.jpg *.jpeg *.bmp *.gif"), ("All files", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            source = Image.open(path)
+            self.source_size = (source.width, source.height)
+            sent = prepare_image(path)
+        except Exception as exc:  # noqa: BLE001
+            self.status_var.set(f"Error: {exc}")
+            return
+        self.input_path = path
+        self.sent_image = sent
+        self.edge_image = None
+        self.show_image(self.input_label, sent, "input")
+        self.edge_label.configure(image="", text="Edges")
+        self.status_var.set(self.size_text(sent))
+
+    def size_text(self, sent: Image.Image) -> str:
+        text = f"Size sent {sent.width}x{sent.height}"
+        if self.source_size and self.source_size != (sent.width, sent.height):
+            text += f" (downscaled from {self.source_size[0]}x{self.source_size[1]})"
+        return text
+
+    def show_image(self, label: ttk.Label, img: Image.Image, which: str) -> None:
+        preview = fit_preview(img.convert("L"), PREVIEW_W, PREVIEW_H)
+        photo = ImageTk.PhotoImage(preview)
+        if which == "input":
+            self.input_photo = photo
+        else:
+            self.edge_photo = photo
+        label.configure(image=photo, text="")
+
+    def read_threshold(self) -> int:
+        text = self.threshold_var.get().strip()
+        if not text.isdigit():
+            raise ValueError("threshold must be an integer from 0 to 255")
+        return validate_threshold(int(text))
+
+    def run(self) -> None:
+        if self.busy:
+            return
+        if self.sent_image is None:
+            self.status_var.set("Error: open an image first")
+            return
+        port = self.port_var.get().strip()
+        if not port:
+            self.status_var.set("Error: choose a serial port")
+            return
+        try:
+            threshold = self.read_threshold()
+        except ValueError as exc:
+            self.status_var.set(f"Error: {exc}")
+            return
+
+        self.busy = True
+        self.run_button.configure(state=tk.DISABLED)
+        self.status_var.set(self.size_text(self.sent_image) + "  running...")
+        img = self.sent_image
+        thread = threading.Thread(target=self.worker, args=(port, img, threshold), daemon=True)
+        thread.start()
+
+    def worker(self, port: str, img: Image.Image, threshold: int) -> None:
+        started = time.time()
+        try:
+            result = send_frame(port, img, threshold)
+            edge = Image.frombytes("L", (img.width, img.height), result)
+            self.results.put(("ok", (edge, time.time() - started)))
+        except Exception as exc:  # noqa: BLE001
+            self.results.put(("error", str(exc)))
+
+    def poll_results(self) -> None:
+        try:
+            kind, payload = self.results.get_nowait()
+        except queue.Empty:
+            self.root.after(100, self.poll_results)
+            return
+        self.busy = False
+        self.run_button.configure(state=tk.NORMAL)
+        if kind == "error":
+            self.status_var.set(f"Error: {payload}")
+        else:
+            edge, elapsed = payload  # type: ignore[misc]
+            self.edge_image = edge
+            self.show_image(self.edge_label, edge, "edge")
+            assert self.sent_image is not None
+            self.status_var.set(f"{self.size_text(self.sent_image)}  {elapsed:.2f} s")
+        self.root.after(100, self.poll_results)
+
+    def save_edges(self) -> None:
+        if self.edge_image is None:
+            self.status_var.set("Error: run a frame before saving")
+            return
+        path = filedialog.asksaveasfilename(
+            title="Save edges",
+            defaultextension=".png",
+            initialfile="edges.png",
+            filetypes=[("PNG", "*.png"), ("All files", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            self.edge_image.save(path)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Save edges", str(exc))
+            return
+        self.status_var.set(self.status_var.get() + f"  saved {path}")
+
+
+def main() -> None:
+    root = tk.Tk()
+    SobelGui(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
