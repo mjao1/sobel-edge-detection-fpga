@@ -52,7 +52,10 @@ module frame_ctrl #(
     (* use_dsp = "no" *) logic [31:0] pixel_total_q;
     (* use_dsp = "no" *) logic [31:0] pixel_total_m1_q;
     logic pixel_total_valid_q;
+    logic pixel_total_phase_q;
     (* use_dsp = "no" *) logic [31:0] pixel_product;
+    logic dims_ok;
+    logic thresh_wait;
     logic [7:0] pixel_hold_q;
     logic pixel_hold_valid_q;
     logic [7:0] rx_hold_q;
@@ -81,7 +84,10 @@ module frame_ctrl #(
     assign rx_event = rx_valid_i || rx_frame_err_i;
     assign mid_frame = (state_q != ST_SYNC) && (state_q != ST_WAIT_DONE);
     assign idle_timeout = mid_frame && (idle_cnt_q == IDLE_W'(IDLE_LIMIT));
-    assign rx_take = rx_hold_valid_q && (state_q != ST_WAIT_DONE) &&
+    assign dims_ok = (width_q != 16'd0) && (width_q <= MAX_WIDTH[15:0]) &&
+                     (height_q != 16'd0) && (height_q <= MAX_HEIGHT[15:0]);
+    assign thresh_wait = (state_q == ST_THRESH) && dims_ok && !pixel_total_valid_q;
+    assign rx_take = rx_hold_valid_q && (state_q != ST_WAIT_DONE) && !thresh_wait &&
                      ((state_q != ST_PIXELS) || !pixel_hold_valid_q);
     assign pixel_valid_o = pixel_hold_valid_q;
     assign pixel_data_o = pixel_hold_q;
@@ -167,8 +173,7 @@ module frame_ctrl #(
             ST_THRESH: begin
                 if (rx_take) begin
                     threshold_d = rx_hold_q;
-                    if (pixel_total_valid_q && (width_q != 16'd0) && (width_q <= MAX_WIDTH[15:0]) &&
-                        (height_q != 16'd0) && (height_q <= MAX_HEIGHT[15:0])) begin
+                    if (pixel_total_valid_q && dims_ok) begin
                         pixel_cnt_d = 32'd0;
                         frame_start_d = 1'b1;
                         state_d = ST_PIXELS;
@@ -227,6 +232,7 @@ module frame_ctrl #(
             pixel_total_q      <= 32'd0;
             pixel_total_m1_q   <= 32'd0;
             pixel_total_valid_q <= 1'b0;
+            pixel_total_phase_q <= 1'b0;
             pixel_hold_q       <= 8'd0;
             pixel_hold_valid_q <= 1'b0;
             rx_hold_q          <= 8'd0;
@@ -240,12 +246,17 @@ module frame_ctrl #(
             height_q           <= height_d;
             threshold_q        <= threshold_d;
             pixel_cnt_q        <= pixel_cnt_d;
-            if (state_q == ST_THRESH) begin
-                pixel_total_q <= pixel_product;
-                pixel_total_m1_q <= pixel_product - 32'd1;
-                pixel_total_valid_q <= 1'b1;
-            end else if (state_q == ST_SYNC) begin
+            if (state_q == ST_SYNC) begin
                 pixel_total_valid_q <= 1'b0;
+                pixel_total_phase_q <= 1'b0;
+            end else if ((state_q == ST_THRESH) && dims_ok && !pixel_total_valid_q) begin
+                if (!pixel_total_phase_q) begin
+                    pixel_total_q <= pixel_product;
+                    pixel_total_phase_q <= 1'b1;
+                end else begin
+                    pixel_total_m1_q <= pixel_total_q - 32'd1;
+                    pixel_total_valid_q <= 1'b1;
+                end
             end
             pixel_hold_q       <= pixel_hold_d;
             pixel_hold_valid_q <= pixel_hold_valid_d;

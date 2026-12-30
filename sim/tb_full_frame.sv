@@ -89,7 +89,8 @@ module tb_full_frame;
                 push_byte(HEIGHT[7:0]);
                 push_byte(HEIGHT[15:8]);
                 push_byte(THRESH[7:0]);
-                for (i = 0; i < NPIX; i = i + 1) begin
+                push_byte(8'd20);
+                for (i = 1; i < NPIX; i = i + 1) begin
                     while (dut.fifo_full) @(posedge clk_i);
                     push_byte(((i % WIDTH) < (WIDTH / 2)) ? 8'd20 : 8'd200);
                 end
@@ -99,6 +100,14 @@ module tb_full_frame;
                     @(posedge clk_i);
                     if (dut.u_sobel_stream.overflow_o || (dut.fifo_wr_en && dut.fifo_full)) begin
                         $display("FAIL: overflow or write while full");
+                        $finish(1);
+                    end
+                    if (dut.frame_start && !dut.u_frame_ctrl.pixel_total_valid_q) begin
+                        $display("FAIL: frame start before pixel total valid");
+                        $finish(1);
+                    end
+                    if (dut.pixel_valid && !dut.u_frame_ctrl.pixel_total_valid_q) begin
+                        $display("FAIL: pixel accepted before pixel total valid");
                         $finish(1);
                     end
                     if (dut.tx_start) begin
