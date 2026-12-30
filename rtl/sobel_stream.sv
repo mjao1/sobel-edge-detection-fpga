@@ -74,7 +74,7 @@ module sobel_stream #(
     logic more_pixels_q;
     logic last_pixel_q;
     logic is_border_q;
-    logic result_match_q;
+    logic result_match;
 
     pix_state_t pix_state_d;
     logic [ADDR_W-1:0] x_d;
@@ -91,7 +91,6 @@ module sobel_stream #(
     logic more_pixels_d;
     logic last_pixel_d;
     logic is_border_d;
-    logic result_match_d;
     logic frame_done_d;
     logic out_valid;
     logic out_bit;
@@ -115,7 +114,8 @@ module sobel_stream #(
     assign window_valid = (x_q >= ADDR_W'(2)) && (y_q >= 16'd2);
     assign edge_bit = (mag_q > {4'd0, threshold_q});
 
-    assign out_can_emit = frame_active_q && more_pixels_q && (is_border_q || result_match_q);
+    assign result_match = result_valid_q && (result_x_q == out_x_q) && (result_y_q == out_y_q);
+    assign out_can_emit = frame_active_q && more_pixels_q && (is_border_q || result_match);
     assign out_fire = out_can_emit && out_ready_i;
     assign out_valid_o = out_valid;
     assign out_bit_o = out_bit;
@@ -136,7 +136,6 @@ module sobel_stream #(
         more_pixels_d = more_pixels_q;
         last_pixel_d = last_pixel_q;
         is_border_d = is_border_q;
-        result_match_d = result_match_q;
         frame_done_d = 1'b0;
         overflow_d = overflow_o;
         out_valid = 1'b0;
@@ -154,7 +153,6 @@ module sobel_stream #(
             more_pixels_d = 1'b0;
             last_pixel_d = 1'b0;
             is_border_d = 1'b0;
-            result_match_d = 1'b0;
         end else if (frame_start_i) begin
             pix_state_d = ST_IDLE;
             x_d = '0;
@@ -167,7 +165,6 @@ module sobel_stream #(
             more_pixels_d = 1'b1;
             last_pixel_d = (pixel_total_m1_i == 32'd0);
             is_border_d = 1'b1;
-            result_match_d = 1'b0;
         end else if (frame_active_q) begin
             case (pix_state_q)
                 ST_IDLE: begin
@@ -215,7 +212,6 @@ module sobel_stream #(
                     more_pixels_d = 1'b0;
                     last_pixel_d = 1'b0;
                     is_border_d = 1'b0;
-                    result_match_d = 1'b0;
                 end else begin
                     out_cnt_d = out_cnt_q + 32'd1;
                     if (out_x_q == width_q - 16'd1) begin
@@ -232,7 +228,6 @@ module sobel_stream #(
                 last_pixel_d = (out_cnt_d == pixel_total_m1_q);
                 is_border_d = (out_x_d == 16'd0) || (out_y_d == 16'd0)
                            || (out_x_d == width_q - 16'd1) || (out_y_d == height_q - 16'd1);
-                result_match_d = result_valid_d && (result_x_d == out_x_d) && (result_y_d == out_y_d);
             end
 
             if ((pix_state_q == ST_STORE) && window_valid) begin
@@ -296,7 +291,6 @@ module sobel_stream #(
             more_pixels_q  <= 1'b0;
             last_pixel_q   <= 1'b0;
             is_border_q    <= 1'b0;
-            result_match_q <= 1'b0;
             frame_done_o   <= 1'b0;
             overflow_o     <= 1'b0;
         end else begin
@@ -315,7 +309,6 @@ module sobel_stream #(
             more_pixels_q  <= more_pixels_d;
             last_pixel_q   <= last_pixel_d;
             is_border_q    <= is_border_d;
-            result_match_q <= result_match_d;
             frame_done_o   <= frame_done_d;
             overflow_o     <= overflow_d;
 
