@@ -125,4 +125,4 @@ verilator --lint-only -Wall --top-module fpga_top rtl/*.sv
 python3 sim/run_tests.py
 ```
 
-`sim/run_tests.py` builds the golden edge maps and runs the UART testbench at 3 Mbaud timing. The 1280x720 frame is checked on a fast path that injects a pixel only when the result FIFO is not full. The script also runs the protocol test, the FIFO wrap test, and a 1280x8 bit-serial frame that checks interior FIFO fill. A passing run prints `ALL PASS`.
+`sim/run_tests.py` builds the golden edge maps and runs the UART testbench at 3 Mbaud timing. The 1280x720 frame is checked on a fast path that injects a pixel only when the result FIFO is not full. The script also runs the protocol test, the FIFO wrap test, and a 1280x8 bit-serial frame that checks interior FIFO fill <= 2 after the startup drain. A passing run prints `ALL PASS`.

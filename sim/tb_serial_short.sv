@@ -8,7 +8,7 @@
 // been written and fifo_full is low. Later samples, including later stalls, count.
 // interior_max is the highest fifo count while the output pixel is inside
 // (1,1) through (WIDTH-2, HEIGHT-2). interior_drained_max is the same window
-// after the startup burst has first dropped to 2 or below.
+// after the startup drain. The enforced bound is <= 2 after the startup drain.
 
 module tb_serial_short;
 
@@ -198,7 +198,7 @@ module tb_serial_short;
             $finish(1);
         end
         if (interior_drained_max > 2) begin
-            $display("FAIL: interior fifo fill %0d", interior_drained_max);
+            $display("FAIL: interior fifo fill %0d after the startup drain", interior_drained_max);
             $finish(1);
         end
         $display("PASS: serial short frame");
