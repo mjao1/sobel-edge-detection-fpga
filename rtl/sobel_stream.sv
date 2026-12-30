@@ -16,7 +16,7 @@ module sobel_stream #(
 
     output logic        pixel_ready_o,
     output logic        out_valid_o,
-    output logic [7:0]  out_data_o,
+    output logic        out_bit_o,
     output logic        frame_done_o,
     output logic        overflow_o
 );
@@ -72,7 +72,7 @@ module sobel_stream #(
     logic [31:0] out_cnt_d;
     logic frame_done_d;
     logic out_valid;
-    logic [7:0] out_data;
+    logic out_bit;
     logic overflow_d;
 
     logic pixel_accept;
@@ -128,7 +128,7 @@ module sobel_stream #(
                        && (out_is_border || (result_valid_q && (result_x_q == out_x_q) && (result_y_q == out_y_q)));
     assign out_fire = out_can_emit && out_ready_i;
     assign out_valid_o = out_valid;
-    assign out_data_o = out_data;
+    assign out_bit_o = out_bit;
 
     always_comb begin
         pix_state_d = pix_state_q;
@@ -146,7 +146,7 @@ module sobel_stream #(
         frame_done_d = 1'b0;
         overflow_d = overflow_o;
         out_valid = 1'b0;
-        out_data = 8'h00;
+        out_bit = 1'b0;
 
         if (abort_i) begin
             pix_state_d = ST_IDLE;
@@ -194,7 +194,7 @@ module sobel_stream #(
 
             if (out_can_emit) begin
                 out_valid = 1'b1;
-                out_data = out_is_border ? 8'h00 : result_data_q;
+                out_bit = !out_is_border && (result_data_q != 8'h00);
             end
 
             if (out_valid && !out_ready_i) begin

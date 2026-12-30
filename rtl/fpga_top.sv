@@ -7,7 +7,8 @@ module fpga_top #(
     parameter int unsigned MAX_WIDTH  = 1280,
     parameter int unsigned MAX_HEIGHT = 720,
     parameter int unsigned RING_DEPTH = MAX_WIDTH * MAX_HEIGHT,
-    parameter int unsigned IDLE_MS    = 500
+    parameter int unsigned IDLE_MS    = 500,
+    parameter int unsigned IDLE_CYCLES = 0
 )(
     input  logic clk_i,
     input  logic rst_i,
@@ -32,10 +33,9 @@ module fpga_top #(
     logic frame_done;
     logic frame_done_q;
     logic frame_abort;
-    logic sobel_overflow;
-
     logic sobel_out_valid;
-    logic [7:0] sobel_out_data;
+    logic sobel_out_bit;
+    logic sobel_overflow;
     logic ring_full;
     logic ring_empty;
     logic ring_bit;
@@ -44,7 +44,6 @@ module fpga_top #(
     logic [$clog2(RING_DEPTH+1)-1:0] ring_count;
 
     logic tx_ready;
-    logic tx_busy;
     logic tx_start;
     logic [7:0] tx_data;
 
@@ -64,7 +63,8 @@ module fpga_top #(
         .MAX_WIDTH(MAX_WIDTH),
         .MAX_HEIGHT(MAX_HEIGHT),
         .CLK_HZ(CLK_HZ),
-        .IDLE_MS(IDLE_MS)
+        .IDLE_MS(IDLE_MS),
+        .IDLE_CYCLES(IDLE_CYCLES)
     ) u_frame_ctrl (
         .clk_i(clk_i),
         .rst_i(rst_sync_q),
@@ -97,7 +97,7 @@ module fpga_top #(
         .out_ready_i(!ring_full),
         .pixel_ready_o(pixel_ready),
         .out_valid_o(sobel_out_valid),
-        .out_data_o(sobel_out_data),
+        .out_bit_o(sobel_out_bit),
         .frame_done_o(frame_done),
         .overflow_o(sobel_overflow)
     );
@@ -111,7 +111,7 @@ module fpga_top #(
         .rst_i(rst_sync_q),
         .clear_i(frame_abort),
         .wr_en_i(ring_wr_en),
-        .wr_bit_i(sobel_out_data[7]),
+        .wr_bit_i(sobel_out_bit),
         .rd_en_i(ring_rd_en),
         .rd_bit_o(ring_bit),
         .full_o(ring_full),
@@ -119,7 +119,7 @@ module fpga_top #(
         .count_o(ring_count)
     );
 
-    assign ring_rd_en = tx_ready && !ring_empty;
+    assign ring_rd_en = tx_ready && !ring_empty && !frame_abort;
     assign tx_start = ring_rd_en;
     assign tx_data = ring_bit ? 8'hFF : 8'h00;
 
@@ -128,11 +128,10 @@ module fpga_top #(
         .BAUD(TX_BAUD)
     ) u_uart_tx (
         .clk_i(clk_i),
-        .rst_i(rst_sync_q),
+        .rst_i(rst_sync_q || frame_abort),
         .data_i(tx_data),
         .start_i(tx_start),
         .tx_o(uart_tx_o),
-        .busy_o(tx_busy),
         .ready_o(tx_ready)
     );
 
@@ -141,8 +140,16 @@ module fpga_top #(
         rst_sync_q <= rst_meta_q;
     end
 
+`ifndef SYNTHESIS
     always_ff @(posedge clk_i) begin
-        if (rst_sync_q || frame_start) begin
+        if (!rst_sync_q && sobel_overflow) begin
+            $error("sobel overflow");
+        end
+    end
+`endif
+
+    always_ff @(posedge clk_i) begin
+        if (rst_sync_q || frame_start || frame_abort) begin
             frame_done_q <= 1'b0;
         end else if (frame_done) begin
             frame_done_q <= 1'b1;
@@ -150,3 +157,4 @@ module fpga_top #(
     end
 
 endmodule
+

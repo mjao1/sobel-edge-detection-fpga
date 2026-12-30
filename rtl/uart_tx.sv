@@ -10,7 +10,6 @@ module uart_tx #(
     input  logic [7:0] data_i,
     input  logic       start_i,
     output logic       tx_o,
-    output logic       busy_o,
     output logic       ready_o
 );
 
@@ -44,7 +43,6 @@ module uart_tx #(
     assign baud_tick = (state_q != ST_IDLE) && (acc_sum >= ACC_W'(CLK_HZ));
     assign stop_done = (state_q == ST_STOP) && baud_tick;
     assign tx_o = tx_q;
-    assign busy_o = busy_q;
     assign ready_o = (state_q == ST_IDLE) || stop_done;
 
     always_comb begin

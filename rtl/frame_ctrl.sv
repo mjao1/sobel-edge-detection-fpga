@@ -7,7 +7,8 @@ module frame_ctrl #(
     parameter int unsigned MAX_WIDTH  = 1280,
     parameter int unsigned MAX_HEIGHT = 720,
     parameter int unsigned CLK_HZ     = 100_000_000,
-    parameter int unsigned IDLE_MS    = 500
+    parameter int unsigned IDLE_MS    = 500,
+    parameter int unsigned IDLE_CYCLES = 0
 )(
     input  logic        clk_i,
     input  logic        rst_i,
@@ -27,7 +28,7 @@ module frame_ctrl #(
 );
 
     localparam logic [7:0] SYNC_BYTE = 8'hA5;
-    localparam int unsigned IDLE_LIMIT = (CLK_HZ / 1000) * IDLE_MS;
+    localparam int unsigned IDLE_LIMIT = (IDLE_CYCLES != 0) ? IDLE_CYCLES : ((CLK_HZ / 1000) * IDLE_MS);
     localparam int unsigned IDLE_W = $clog2(IDLE_LIMIT + 1);
 
     typedef enum logic [2:0] {
