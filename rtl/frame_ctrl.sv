@@ -47,7 +47,7 @@ module frame_ctrl #(
     logic [15:0] height_q;
     logic [7:0] threshold_q;
     logic [31:0] pixel_cnt_q;
-    logic [31:0] pixel_total;
+    (* use_dsp = "no" *) logic [31:0] pixel_total_q;
     logic [7:0] pixel_hold_q;
     logic pixel_hold_valid_q;
     logic [7:0] rx_hold_q;
@@ -72,7 +72,6 @@ module frame_ctrl #(
     logic mid_frame;
     logic idle_timeout;
 
-    assign pixel_total = {16'd0, width_q} * {16'd0, height_q};
     assign pixel_fire = pixel_hold_valid_q && pixel_ready_i;
     assign rx_event = rx_valid_i || rx_frame_err_i;
     assign mid_frame = (state_q != ST_SYNC) && (state_q != ST_WAIT_DONE);
@@ -175,7 +174,7 @@ module frame_ctrl #(
                 if (rx_take) begin
                     pixel_hold_d = rx_hold_q;
                     pixel_hold_valid_d = 1'b1;
-                    if (pixel_cnt_q == pixel_total - 32'd1) begin
+                    if (pixel_cnt_q == pixel_total_q - 32'd1) begin
                         state_d = ST_WAIT_DONE;
                     end else begin
                         pixel_cnt_d = pixel_cnt_q + 32'd1;
@@ -217,6 +216,7 @@ module frame_ctrl #(
             height_q           <= 16'd0;
             threshold_q        <= 8'd0;
             pixel_cnt_q        <= 32'd0;
+            pixel_total_q      <= 32'd0;
             pixel_hold_q       <= 8'd0;
             pixel_hold_valid_q <= 1'b0;
             rx_hold_q          <= 8'd0;
@@ -230,6 +230,11 @@ module frame_ctrl #(
             height_q           <= height_d;
             threshold_q        <= threshold_d;
             pixel_cnt_q        <= pixel_cnt_d;
+            if ((state_q == ST_THRESH) && rx_take &&
+                (width_q != 16'd0) && (width_q <= MAX_WIDTH[15:0]) &&
+                (height_q != 16'd0) && (height_q <= MAX_HEIGHT[15:0])) begin
+                pixel_total_q <= {16'd0, width_q} * {16'd0, height_q};
+            end
             pixel_hold_q       <= pixel_hold_d;
             pixel_hold_valid_q <= pixel_hold_valid_d;
             rx_hold_q          <= rx_hold_d;
