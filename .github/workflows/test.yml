@@ -18,7 +18,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y iverilog verilator
 
       - name: verilator lint
-        run: verilator --lint-only -Wall -Wno-fatal --top-module fpga_top rtl/*.sv
+        run: verilator --lint-only -Wall --top-module fpga_top rtl/*.sv
 
       - name: setup python
         uses: actions/setup-python@v5
