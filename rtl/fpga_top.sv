@@ -104,6 +104,14 @@ module fpga_top #(
 
     assign ring_wr_en = sobel_out_valid && !ring_full;
 
+    generate
+        if (RING_DEPTH < (MAX_WIDTH * MAX_HEIGHT)) begin : g_ring_depth_check
+            initial begin
+                $fatal(1, "RING_DEPTH must be at least MAX_WIDTH*MAX_HEIGHT");
+            end
+        end
+    endgenerate
+
     bit_ring #(
         .DEPTH(RING_DEPTH)
     ) u_ring (

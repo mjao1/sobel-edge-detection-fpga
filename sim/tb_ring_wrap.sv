@@ -1,10 +1,12 @@
 `timescale 1ns / 1ps
 
-// RING_DEPTH 64 equals one 8x8 frame, so later frames reuse wrapped addresses.
+// RING_DEPTH equals one 8x8 frame. TX is held off so the ring fills,
+// then the drained bytes are checked and later frames reuse wrapped addresses.
 
 module tb_ring_wrap;
 
     localparam real BIT_NS = 1000.0 / 3.0;
+    localparam int RING_DEPTH = 64;
 
     logic clk_i;
     logic rst_i;
@@ -19,9 +21,14 @@ module tb_ring_wrap;
     integer ri;
     integer mism;
     logic [7:0] got;
+    logic saw_full;
+    logic [6:0] count_at_full;
+    logic [6:0] prev_count;
 
     fpga_top #(
-        .RING_DEPTH(64)
+        .MAX_WIDTH(8),
+        .MAX_HEIGHT(8),
+        .RING_DEPTH(RING_DEPTH)
     ) dut (
         .clk_i(clk_i),
         .rst_i(rst_i),
@@ -32,6 +39,32 @@ module tb_ring_wrap;
     initial begin
         clk_i = 1'b0;
         forever #5 clk_i = ~clk_i;
+    end
+
+    always @(posedge clk_i) begin
+        if (!rst_i) begin
+            if (dut.ring_full && (dut.ring_count != RING_DEPTH[6:0])) begin
+                $display("FAIL: full at count %0d", dut.ring_count);
+                $finish(1);
+            end
+            if (!dut.ring_full && (dut.ring_count == RING_DEPTH[6:0])) begin
+                $display("FAIL: count reached depth without full");
+                $finish(1);
+            end
+            if (dut.ring_full && dut.u_ring.wr_fire) begin
+                $display("FAIL: write while ring full");
+                $finish(1);
+            end
+            if (dut.ring_full && !saw_full) begin
+                saw_full = 1'b1;
+                count_at_full = dut.ring_count;
+                if (prev_count != RING_DEPTH[6:0] - 7'd1) begin
+                    $display("FAIL: full rose after count %0d", prev_count);
+                    $finish(1);
+                end
+            end
+            prev_count = dut.ring_count;
+        end
     end
 
     task automatic send_byte(input logic [7:0] b);
@@ -70,7 +103,41 @@ module tb_ring_wrap;
         end
     endtask
 
+    task automatic send_frame;
+        begin
+            send_byte(8'hA5);
+            send_byte(8'd8);
+            send_byte(8'd0);
+            send_byte(8'd8);
+            send_byte(8'd0);
+            send_byte(8'd40);
+            for (si = 0; si < 64; si = si + 1) begin
+                send_byte((si % 8) < 4 ? 8'd20 : 8'd200);
+            end
+        end
+    endtask
+
+    task automatic recv_frame;
+        begin
+            mism = 0;
+            for (ri = 0; ri < 64; ri = ri + 1) begin
+                recv_byte(got);
+                if (got !== gold[ri]) begin
+                    mism = mism + 1;
+                end
+            end
+            $display("Mismatches: %0d", mism);
+            if (mism != 0) begin
+                $display("FAIL: wrap frame");
+                $finish(1);
+            end
+        end
+    endtask
+
     initial begin
+        saw_full = 1'b0;
+        count_at_full = '0;
+        prev_count = '0;
         fd = $fopen("sim/out/proto_exp.mem", "r");
         if (fd == 0) begin
             $display("FAIL: cannot open wrap golden");
@@ -91,34 +158,36 @@ module tb_ring_wrap;
         rst_i = 1'b0;
         repeat (20) @(posedge clk_i);
 
-        for (frame = 0; frame < 3; frame = frame + 1) begin
-            mism = 0;
+        force dut.tx_ready = 1'b0;
+        send_frame;
+        wait (dut.ring_full);
+        @(posedge clk_i);
+        #1;
+        if (!saw_full || (count_at_full != RING_DEPTH[6:0]) || (dut.ring_count != RING_DEPTH[6:0])) begin
+            $display("FAIL: full rose at count %0d", count_at_full);
+            $finish(1);
+        end
+        repeat (200) @(posedge clk_i);
+        if (dut.ring_count != RING_DEPTH[6:0] || !dut.ring_full) begin
+            $display("FAIL: ring did not stay full");
+            $finish(1);
+        end
+        if (dut.u_ring.wr_ptr_q != 0) begin
+            $display("FAIL: write pointer did not wrap wr=%0d", dut.u_ring.wr_ptr_q);
+            $finish(1);
+        end
+        release dut.tx_ready;
+        recv_frame;
+        if (dut.u_ring.rd_ptr_q != 0) begin
+            $display("FAIL: read pointer did not wrap");
+            $finish(1);
+        end
+
+        for (frame = 0; frame < 2; frame = frame + 1) begin
             fork
-                begin
-                    send_byte(8'hA5);
-                    send_byte(8'd8);
-                    send_byte(8'd0);
-                    send_byte(8'd8);
-                    send_byte(8'd0);
-                    send_byte(8'd40);
-                    for (si = 0; si < 64; si = si + 1) begin
-                        send_byte((si % 8) < 4 ? 8'd20 : 8'd200);
-                    end
-                end
-                begin
-                    for (ri = 0; ri < 64; ri = ri + 1) begin
-                        recv_byte(got);
-                        if (got !== gold[ri]) begin
-                            mism = mism + 1;
-                        end
-                    end
-                end
+                send_frame;
+                recv_frame;
             join
-            $display("Mismatches: %0d", mism);
-            if (mism != 0) begin
-                $display("FAIL: wrap frame %0d", frame);
-                $finish(1);
-            end
         end
         $display("PASS wrap");
         $finish(0);
