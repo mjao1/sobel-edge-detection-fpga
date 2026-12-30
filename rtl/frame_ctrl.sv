@@ -1,7 +1,7 @@
 // Frame protocol FSM: hunt for sync, parse header, then stream W*H pixels.
 // A bad stop bit in the pixel state still counts as a pixel so the frame stays aligned.
 // Mid-frame idle of 500 ms returns to sync hunt and aborts the frame.
-// One byte that arrives while the result ring drains is held for the next header.
+// One byte that arrives while the result fifo drains is held for the next header.
 
 module frame_ctrl #(
     parameter int unsigned MAX_WIDTH  = 1280,

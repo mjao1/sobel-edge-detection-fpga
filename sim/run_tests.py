@@ -146,13 +146,13 @@ def main() -> int:
     sys.stderr.write(proc.stderr)
     if sim_failed(proc) or "PASS proto" not in proc.stdout:
         raise SystemExit("protocol tests failed")
-    wrap = OUT / "tb_ring_wrap.vvp"
-    compile_tb(SIM / "tb_ring_wrap.sv", wrap)
+    wrap = OUT / "tb_fifo_wrap.vvp"
+    compile_tb(SIM / "tb_fifo_wrap.sv", wrap)
     proc = subprocess.run(["vvp", str(wrap)], cwd=ROOT, text=True, capture_output=True)
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
-    if sim_failed(proc) or "PASS wrap" not in proc.stdout:
-        raise SystemExit("ring wrap test failed")
+    if sim_failed(proc) or "PASS fifo wrap" not in proc.stdout:
+        raise SystemExit("fifo wrap test failed")
     print("ALL PASS", flush=True)
     return 0
 

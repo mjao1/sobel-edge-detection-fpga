@@ -2,7 +2,7 @@
 
 // The 8-entry fifo fills when TX is held off, then later frames wrap the pointers.
 
-module tb_ring_wrap;
+module tb_fifo_wrap;
 
     localparam real BIT_NS = 1000.0 / 3.0;
     localparam int FIFO_DEPTH = 8;
@@ -220,7 +220,7 @@ module tb_ring_wrap;
                 recv_frame;
             join
         end
-        $display("PASS wrap");
+        $display("PASS fifo wrap");
         $finish(0);
     end
 
