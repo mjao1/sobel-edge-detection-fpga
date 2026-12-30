@@ -1,4 +1,4 @@
-// Nexys A7-100T top: UART RX, streaming Sobel, 1-bit result ring, UART TX.
+// Nexys A7-100T top: UART RX, streaming Sobel, 8-entry result fifo, UART TX.
 
 module fpga_top #(
     parameter int unsigned CLK_HZ     = 100_000_000,
@@ -6,7 +6,7 @@ module fpga_top #(
     parameter int unsigned TX_BAUD    = 3_022_500,
     parameter int unsigned MAX_WIDTH  = 1280,
     parameter int unsigned MAX_HEIGHT = 720,
-    parameter int unsigned RING_DEPTH = MAX_WIDTH * MAX_HEIGHT,
+    parameter int unsigned FIFO_DEPTH = 8,
     parameter int unsigned IDLE_MS    = 500,
     parameter int unsigned IDLE_CYCLES = 0
 )(
@@ -38,12 +38,12 @@ module fpga_top #(
     logic sobel_out_valid;
     logic sobel_out_bit;
     logic sobel_overflow;
-    logic ring_full;
-    logic ring_empty;
-    logic ring_bit;
-    logic ring_wr_en;
-    logic ring_rd_en;
-    logic [$clog2(RING_DEPTH+1)-1:0] ring_count;
+    logic fifo_full;
+    logic fifo_empty;
+    logic fifo_bit;
+    logic fifo_wr_en;
+    logic fifo_rd_en;
+    logic [$clog2(FIFO_DEPTH+1)-1:0] fifo_count;
 
     logic tx_ready;
     logic tx_start;
@@ -74,7 +74,7 @@ module fpga_top #(
         .rx_valid_i(rx_valid),
         .rx_frame_err_i(rx_frame_err),
         .pixel_ready_i(pixel_ready),
-        .frame_done_i(frame_done_q && (ring_count == '0)),
+        .frame_done_i(frame_done_q && (fifo_count == '0)),
         .pixel_valid_o(pixel_valid),
         .pixel_data_o(pixel_data),
         .frame_start_o(frame_start),
@@ -100,7 +100,7 @@ module fpga_top #(
         .threshold_i(threshold),
         .pixel_valid_i(pixel_valid),
         .pixel_i(pixel_data),
-        .out_ready_i(!ring_full),
+        .out_ready_i(!fifo_full),
         .pixel_ready_o(pixel_ready),
         .out_valid_o(sobel_out_valid),
         .out_bit_o(sobel_out_bit),
@@ -108,34 +108,26 @@ module fpga_top #(
         .overflow_o(sobel_overflow)
     );
 
-    assign ring_wr_en = sobel_out_valid && !ring_full;
+    assign fifo_wr_en = sobel_out_valid && !fifo_full;
 
-    generate
-        if (RING_DEPTH < (MAX_WIDTH * MAX_HEIGHT)) begin : g_ring_depth_check
-            initial begin
-                $fatal(1, "RING_DEPTH must be at least MAX_WIDTH*MAX_HEIGHT");
-            end
-        end
-    endgenerate
-
-    bit_ring #(
-        .DEPTH(RING_DEPTH)
-    ) u_ring (
+    bit_fifo #(
+        .DEPTH(FIFO_DEPTH)
+    ) u_fifo (
         .clk_i(clk_i),
         .rst_i(rst_sync_q),
         .clear_i(frame_abort),
-        .wr_en_i(ring_wr_en),
+        .wr_en_i(fifo_wr_en),
         .wr_bit_i(sobel_out_bit),
-        .rd_en_i(ring_rd_en),
-        .rd_bit_o(ring_bit),
-        .full_o(ring_full),
-        .empty_o(ring_empty),
-        .count_o(ring_count)
+        .rd_en_i(fifo_rd_en),
+        .rd_bit_o(fifo_bit),
+        .full_o(fifo_full),
+        .empty_o(fifo_empty),
+        .count_o(fifo_count)
     );
 
-    assign ring_rd_en = tx_ready && !ring_empty && !frame_abort;
-    assign tx_start = ring_rd_en;
-    assign tx_data = ring_bit ? 8'hFF : 8'h00;
+    assign fifo_rd_en = tx_ready && !fifo_empty && !frame_abort;
+    assign tx_start = fifo_rd_en;
+    assign tx_data = fifo_bit ? 8'hFF : 8'h00;
 
     uart_tx #(
         .CLK_HZ(CLK_HZ),
@@ -158,6 +150,9 @@ module fpga_top #(
     always @(posedge clk_i) begin
         if (!rst_sync_q && sobel_overflow) begin
             $fatal(1, "sobel overflow");
+        end
+        if (!rst_sync_q && (fifo_count > FIFO_DEPTH[$clog2(FIFO_DEPTH+1)-1:0])) begin
+            $fatal(1, "fifo overflow");
         end
     end
 `endif

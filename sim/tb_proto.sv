@@ -3,7 +3,7 @@
 module tb_proto;
 
     localparam real BIT_NS = 1000.0 / 3.0;
-    localparam int IDLE_CYCLES = 12000;
+    localparam int IDLE_CYCLES = 2000;
 
     logic clk_i;
     logic rst_i;
@@ -176,7 +176,7 @@ module tb_proto;
         for (gi = 0; gi < 48; gi = gi + 1) begin
             send_byte((gi % 8) < 4 ? 8'd20 : 8'd200, 0);
         end
-        wait (dut.ring_count >= 40);
+        wait (dut.fifo_full);
         release dut.tx_ready;
         wait (uart_tx_o === 1'b0);
         wait (dut.frame_abort === 1'b1);
@@ -200,7 +200,7 @@ module tb_proto;
 
     initial begin
         #5_000_000;
-        $display("FAIL: proto timeout state %0d count %0d pix %0d rx %0d", dut.u_frame_ctrl.state_q, dut.ring_count, dut.u_frame_ctrl.pixel_cnt_q, rx_bytes);
+        $display("FAIL: proto timeout state %0d count %0d pix %0d rx %0d", dut.u_frame_ctrl.state_q, dut.fifo_count, dut.u_frame_ctrl.pixel_cnt_q, rx_bytes);
         $finish(1);
     end
 

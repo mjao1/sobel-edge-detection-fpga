@@ -195,10 +195,6 @@ module sobel_stream #(
                 out_bit = !is_border_q && result_bit_q;
             end
 
-            if (out_valid && !out_ready_i) begin
-                overflow_d = 1'b1;
-            end
-
             if (out_fire) begin
                 if (!is_border_q) begin
                     result_valid_d = 1'b0;

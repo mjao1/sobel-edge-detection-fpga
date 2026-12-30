@@ -1,12 +1,11 @@
 `timescale 1ns / 1ps
 
-// RING_DEPTH equals one 8x8 frame. TX is held off so the ring fills,
-// then the drained bytes are checked and later frames reuse wrapped addresses.
+// The 8-entry fifo fills when TX is held off, then later frames wrap the pointers.
 
 module tb_ring_wrap;
 
     localparam real BIT_NS = 1000.0 / 3.0;
-    localparam int RING_DEPTH = 64;
+    localparam int FIFO_DEPTH = 8;
 
     logic clk_i;
     logic rst_i;
@@ -18,17 +17,18 @@ module tb_ring_wrap;
     integer i;
     integer frame;
     integer si;
+    integer sent;
     integer ri;
     integer mism;
     logic [7:0] got;
     logic saw_full;
-    logic [6:0] count_at_full;
-    logic [6:0] prev_count;
+    logic [3:0] count_at_full;
+    logic [3:0] prev_count;
 
     fpga_top #(
         .MAX_WIDTH(8),
         .MAX_HEIGHT(8),
-        .RING_DEPTH(RING_DEPTH)
+        .FIFO_DEPTH(FIFO_DEPTH)
     ) dut (
         .clk_i(clk_i),
         .rst_i(rst_i),
@@ -43,27 +43,27 @@ module tb_ring_wrap;
 
     always @(posedge clk_i) begin
         if (!rst_i) begin
-            if (dut.ring_full && (dut.ring_count != RING_DEPTH[6:0])) begin
-                $display("FAIL: full at count %0d", dut.ring_count);
+            if (dut.fifo_full && (dut.fifo_count != FIFO_DEPTH[3:0])) begin
+                $display("FAIL: full at count %0d", dut.fifo_count);
                 $finish(1);
             end
-            if (!dut.ring_full && (dut.ring_count == RING_DEPTH[6:0])) begin
+            if (!dut.fifo_full && (dut.fifo_count == FIFO_DEPTH[3:0])) begin
                 $display("FAIL: count reached depth without full");
                 $finish(1);
             end
-            if (dut.ring_full && dut.u_ring.wr_fire) begin
-                $display("FAIL: write while ring full");
+            if (dut.fifo_full && dut.u_fifo.wr_fire) begin
+                $display("FAIL: write while fifo full");
                 $finish(1);
             end
-            if (dut.ring_full && !saw_full) begin
+            if (dut.fifo_full && !saw_full) begin
                 saw_full = 1'b1;
-                count_at_full = dut.ring_count;
-                if (prev_count != RING_DEPTH[6:0] - 7'd1) begin
+                count_at_full = dut.fifo_count;
+                if (prev_count != FIFO_DEPTH[3:0] - 4'd1) begin
                     $display("FAIL: full rose after count %0d", prev_count);
                     $finish(1);
                 end
             end
-            prev_count = dut.ring_count;
+            prev_count = dut.fifo_count;
         end
     end
 
@@ -103,7 +103,7 @@ module tb_ring_wrap;
         end
     endtask
 
-    task automatic send_frame;
+    task automatic send_header;
         begin
             send_byte(8'hA5);
             send_byte(8'd8);
@@ -111,9 +111,31 @@ module tb_ring_wrap;
             send_byte(8'd8);
             send_byte(8'd0);
             send_byte(8'd40);
+        end
+    endtask
+
+    task automatic send_pixels;
+        begin
             for (si = 0; si < 64; si = si + 1) begin
                 send_byte((si % 8) < 4 ? 8'd20 : 8'd200);
             end
+        end
+    endtask
+
+    task automatic send_pixels_until_full;
+        begin
+            sent = 0;
+            while ((sent < 64) && !dut.fifo_full) begin
+                send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
+                sent = sent + 1;
+            end
+        end
+    endtask
+
+    task automatic send_frame;
+        begin
+            send_header;
+            send_pixels;
         end
     endtask
 
@@ -159,26 +181,35 @@ module tb_ring_wrap;
         repeat (20) @(posedge clk_i);
 
         force dut.tx_ready = 1'b0;
-        send_frame;
-        wait (dut.ring_full);
+        send_header;
+        send_pixels_until_full;
+        wait (dut.fifo_full);
         @(posedge clk_i);
         #1;
-        if (!saw_full || (count_at_full != RING_DEPTH[6:0]) || (dut.ring_count != RING_DEPTH[6:0])) begin
+        if (!saw_full || (count_at_full != FIFO_DEPTH[3:0]) || (dut.fifo_count != FIFO_DEPTH[3:0])) begin
             $display("FAIL: full rose at count %0d", count_at_full);
             $finish(1);
         end
         repeat (200) @(posedge clk_i);
-        if (dut.ring_count != RING_DEPTH[6:0] || !dut.ring_full) begin
-            $display("FAIL: ring did not stay full");
+        if (dut.fifo_count != FIFO_DEPTH[3:0] || !dut.fifo_full) begin
+            $display("FAIL: fifo did not stay full");
             $finish(1);
         end
-        if (dut.u_ring.wr_ptr_q != 0) begin
-            $display("FAIL: write pointer did not wrap wr=%0d", dut.u_ring.wr_ptr_q);
+        if (dut.u_fifo.wr_ptr_q != 0) begin
+            $display("FAIL: write pointer did not wrap wr=%0d", dut.u_fifo.wr_ptr_q);
             $finish(1);
         end
         release dut.tx_ready;
-        recv_frame;
-        if (dut.u_ring.rd_ptr_q != 0) begin
+        fork
+            begin
+                while (sent < 64) begin
+                    send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
+                    sent = sent + 1;
+                end
+            end
+            recv_frame;
+        join
+        if (dut.u_fifo.rd_ptr_q != 0) begin
             $display("FAIL: read pointer did not wrap");
             $finish(1);
         end

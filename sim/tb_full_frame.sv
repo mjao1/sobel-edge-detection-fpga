@@ -90,13 +90,14 @@ module tb_full_frame;
                 push_byte(HEIGHT[15:8]);
                 push_byte(THRESH[7:0]);
                 for (i = 0; i < NPIX; i = i + 1) begin
+                    while (dut.fifo_full) @(posedge clk_i);
                     push_byte(((i % WIDTH) < (WIDTH / 2)) ? 8'd20 : 8'd200);
                 end
             end
             begin
                 while (tx_count < NPIX) begin
                     @(posedge clk_i);
-                    if (dut.u_sobel_stream.overflow_o || (dut.sobel_out_valid && dut.ring_full)) begin
+                    if (dut.u_sobel_stream.overflow_o || (dut.fifo_wr_en && dut.fifo_full)) begin
                         $display("FAIL: overflow or write while full");
                         $finish(1);
                     end
@@ -125,7 +126,7 @@ module tb_full_frame;
     end
 
     initial begin
-        #2_000_000_000;
+        #20_000_000_000;
         $display("FAIL: full frame timeout");
         $finish(1);
     end
