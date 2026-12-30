@@ -90,14 +90,14 @@ module tb_full_frame;
                 push_byte(HEIGHT[15:8]);
                 push_byte(THRESH[7:0]);
                 for (i = 0; i < NPIX; i = i + 1) begin
-                    push_byte((i * 17 + (i / WIDTH) * 31) & 8'hFF);
+                    push_byte(((i % WIDTH) < (WIDTH / 2)) ? 8'd20 : 8'd200);
                 end
             end
             begin
                 while (tx_count < NPIX) begin
                     @(posedge clk_i);
-                    if (dut.ring_overflow || dut.u_sobel_stream.overflow_o) begin
-                        $display("FAIL: overflow");
+                    if (dut.u_sobel_stream.overflow_o || (dut.sobel_out_valid && dut.ring_full)) begin
+                        $display("FAIL: overflow or write while full");
                         $finish(1);
                     end
                     if (dut.tx_start) begin

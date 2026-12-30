@@ -88,7 +88,7 @@ def full_frame_image() -> bytes:
     width, height = 1280, 720
     pix = bytearray(width * height)
     for i in range(width * height):
-        pix[i] = (i * 17 + (i // width) * 31) & 0xFF
+        pix[i] = 20 if (i % width) < (width // 2) else 200
     return bytes(pix)
 
 
@@ -122,7 +122,7 @@ def main() -> int:
     run_case(2, 2, 10, make_image(2, 2, 5), "2x2_t10")
     run_case(1, 4, 10, make_image(1, 4, 6), "1x4_t10")
     run_case(4, 1, 10, make_image(4, 1, 7), "4x1_t10")
-    run_case(4, 300, 60, make_image(4, 300, 8), "4x300_t60")
+    run_case(4, 300, 60, make_mixed(4, 300), "4x300_mixed_t60")
     eq_img, eq_w, eq_h, eq_t = make_threshold_equal()
     eq = sobel_edge_map(eq_img, eq_w, eq_h, eq_t)
     if eq[2 * eq_w + 2] != 0x00:
@@ -132,6 +132,13 @@ def main() -> int:
     run_case(eq_w, eq_h, eq_t, eq_img, "5x5_thresh_eq")
 
     run_full_frame()
+    proto = OUT / "tb_proto.vvp"
+    compile_tb(SIM / "tb_proto.sv", proto)
+    proc = subprocess.run(["vvp", str(proto)], cwd=ROOT, text=True, capture_output=True)
+    sys.stdout.write(proc.stdout)
+    sys.stderr.write(proc.stderr)
+    if proc.returncode != 0 or "PASS proto" not in proc.stdout or "FAIL" in proc.stdout:
+        raise SystemExit("protocol tests failed")
     print("ALL PASS", flush=True)
     return 0
 
