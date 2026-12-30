@@ -23,10 +23,14 @@ module sobel_stream #(
 
     localparam int unsigned ADDR_W = $clog2(MAX_WIDTH);
 
-    typedef enum logic [1:0] {
+    typedef enum logic [3:0] {
         ST_IDLE,
         ST_READ,
-        ST_PROC
+        ST_PIPE,
+        ST_GRAD,
+        ST_ABS,
+        ST_MAG,
+        ST_STORE
     } pix_state_t;
 
     pix_state_t pix_state_q;
@@ -43,10 +47,17 @@ module sobel_stream #(
     (* ram_style = "block" *) logic [7:0] line_buf_1 [0:MAX_WIDTH-1];
     logic [7:0] lb0_rdata_q;
     logic [7:0] lb1_rdata_q;
+    logic [7:0] lb0_pipe_q;
+    logic [7:0] lb1_pipe_q;
 
     logic [7:0] p12_q, p13_q;
     logic [7:0] p22_q, p23_q;
     logic [7:0] p32_q, p33_q;
+
+    logic [9:0] gx_pos_q, gx_neg_q, gy_pos_q, gy_neg_q;
+    logic signed [11:0] gx_q, gy_q;
+    logic [11:0] abs_gx_q, abs_gy_q;
+    logic [11:0] mag_q;
 
     logic result_valid_q;
     logic [7:0] result_data_q;
@@ -82,45 +93,18 @@ module sobel_stream #(
     logic window_valid;
     logic [15:0] center_x;
     logic [15:0] center_y;
-    logic [7:0] n11, n12, n13;
-    logic [7:0] n21, n23;
-    logic [7:0] n31, n32, n33;
-    logic signed [11:0] gx;
-    logic signed [11:0] gy;
-    logic [11:0] abs_gx;
-    logic [11:0] abs_gy;
-    logic [11:0] mag;
     logic [7:0] edge_pix;
     logic lb_we;
-    logic result_we;
 
     assign pixel_total = {16'd0, width_q} * {16'd0, height_q};
     assign pixel_ready_o = frame_active_q && (pix_state_q == ST_IDLE) && !result_valid_q;
     assign pixel_accept = pixel_valid_i && pixel_ready_o;
-    assign lb_we = (pix_state_q == ST_PROC);
-
-    assign n11 = p12_q;
-    assign n12 = p13_q;
-    assign n13 = lb1_rdata_q;
-    assign n21 = p22_q;
-    assign n23 = lb0_rdata_q;
-    assign n31 = p32_q;
-    assign n32 = p33_q;
-    assign n33 = pixel_q;
+    assign lb_we = (pix_state_q == ST_PIPE);
 
     assign center_x = 16'(x_q) - 16'd1;
     assign center_y = y_q - 16'd1;
     assign window_valid = (x_q >= ADDR_W'(2)) && (y_q >= 16'd2);
-
-    assign gx = $signed({4'd0, n13}) + $signed({3'd0, n23, 1'b0}) + $signed({4'd0, n33})
-              - $signed({4'd0, n11}) - $signed({3'd0, n21, 1'b0}) - $signed({4'd0, n31});
-    assign gy = $signed({4'd0, n31}) + $signed({3'd0, n32, 1'b0}) + $signed({4'd0, n33})
-              - $signed({4'd0, n11}) - $signed({3'd0, n12, 1'b0}) - $signed({4'd0, n13});
-    assign abs_gx = gx[11] ? 12'(-gx) : 12'(gx);
-    assign abs_gy = gy[11] ? 12'(-gy) : 12'(gy);
-    assign mag = abs_gx + abs_gy;
-    assign edge_pix = (mag > {4'd0, threshold_q}) ? 8'hFF : 8'h00;
-    assign result_we = (pix_state_q == ST_PROC) && window_valid;
+    assign edge_pix = (mag_q > {4'd0, threshold_q}) ? 8'hFF : 8'h00;
 
     assign out_is_border = (out_x_q == 16'd0) || (out_y_q == 16'd0)
                         || (out_x_q == width_q - 16'd1) || (out_y_q == height_q - 16'd1);
@@ -174,12 +158,12 @@ module sobel_stream #(
                         pix_state_d = ST_READ;
                     end
                 end
-
-                ST_READ: begin
-                    pix_state_d = ST_PROC;
-                end
-
-                ST_PROC: begin
+                ST_READ: pix_state_d = ST_PIPE;
+                ST_PIPE: pix_state_d = ST_GRAD;
+                ST_GRAD: pix_state_d = ST_ABS;
+                ST_ABS: pix_state_d = ST_MAG;
+                ST_MAG: pix_state_d = ST_STORE;
+                ST_STORE: begin
                     pix_state_d = ST_IDLE;
                     if (x_q == ADDR_W'(width_q - 16'd1)) begin
                         x_d = '0;
@@ -188,7 +172,6 @@ module sobel_stream #(
                         x_d = x_q + 1'b1;
                     end
                 end
-
                 default: pix_state_d = ST_IDLE;
             endcase
 
@@ -222,7 +205,7 @@ module sobel_stream #(
                 end
             end
 
-            if (result_we) begin
+            if ((pix_state_q == ST_STORE) && window_valid) begin
                 if (result_valid_d) begin
                     overflow_d = 1'b1;
                 end else begin
@@ -238,8 +221,10 @@ module sobel_stream #(
     always_ff @(posedge clk_i) begin
         lb0_rdata_q <= line_buf_0[x_q];
         lb1_rdata_q <= line_buf_1[x_q];
+        lb0_pipe_q <= lb0_rdata_q;
+        lb1_pipe_q <= lb1_rdata_q;
         if (lb_we) begin
-            line_buf_1[x_q] <= lb0_rdata_q;
+            line_buf_1[x_q] <= lb0_pipe_q;
             line_buf_0[x_q] <= pixel_q;
         end
     end
@@ -260,6 +245,15 @@ module sobel_stream #(
             p23_q          <= 8'd0;
             p32_q          <= 8'd0;
             p33_q          <= 8'd0;
+            gx_pos_q       <= 10'd0;
+            gx_neg_q       <= 10'd0;
+            gy_pos_q       <= 10'd0;
+            gy_neg_q       <= 10'd0;
+            gx_q           <= 12'sd0;
+            gy_q           <= 12'sd0;
+            abs_gx_q       <= 12'd0;
+            abs_gy_q       <= 12'd0;
+            mag_q          <= 12'd0;
             result_valid_q <= 1'b0;
             result_data_q  <= 8'd0;
             result_x_q     <= 16'd0;
@@ -289,22 +283,43 @@ module sobel_stream #(
                 width_q     <= width_i;
                 height_q    <= height_i;
                 threshold_q <= threshold_i;
-                p12_q       <= 8'd0;
-                p13_q       <= 8'd0;
-                p22_q       <= 8'd0;
-                p23_q       <= 8'd0;
-                p32_q       <= 8'd0;
-                p33_q       <= 8'd0;
                 overflow_o  <= 1'b0;
             end
 
-            if (pix_state_q == ST_PROC) begin
+            if (pix_state_q == ST_PIPE) begin
+                gx_pos_q <= {2'd0, lb1_pipe_q} + {1'd0, lb0_pipe_q, 1'b0} + {2'd0, pixel_q};
+                gx_neg_q <= {2'd0, p12_q} + {1'd0, p22_q, 1'b0} + {2'd0, p32_q};
+                gy_pos_q <= {2'd0, p32_q} + {1'd0, p33_q, 1'b0} + {2'd0, pixel_q};
+                gy_neg_q <= {2'd0, p12_q} + {1'd0, p13_q, 1'b0} + {2'd0, lb1_pipe_q};
                 p12_q <= p13_q;
-                p13_q <= lb1_rdata_q;
+                p13_q <= lb1_pipe_q;
                 p22_q <= p23_q;
-                p23_q <= lb0_rdata_q;
+                p23_q <= lb0_pipe_q;
                 p32_q <= p33_q;
                 p33_q <= pixel_q;
+            end
+
+            if (frame_start_i || abort_i) begin
+                p12_q <= 8'd0;
+                p13_q <= 8'd0;
+                p22_q <= 8'd0;
+                p23_q <= 8'd0;
+                p32_q <= 8'd0;
+                p33_q <= 8'd0;
+            end
+
+            if (pix_state_q == ST_GRAD) begin
+                gx_q <= $signed({2'b00, gx_pos_q}) - $signed({2'b00, gx_neg_q});
+                gy_q <= $signed({2'b00, gy_pos_q}) - $signed({2'b00, gy_neg_q});
+            end
+
+            if (pix_state_q == ST_ABS) begin
+                abs_gx_q <= gx_q[11] ? 12'(-gx_q) : 12'(gx_q);
+                abs_gy_q <= gy_q[11] ? 12'(-gy_q) : 12'(gy_q);
+            end
+
+            if (pix_state_q == ST_MAG) begin
+                mag_q <= abs_gx_q + abs_gy_q;
             end
         end
     end
