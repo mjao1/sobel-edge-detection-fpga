@@ -149,9 +149,13 @@ class SobelGui:
 
     def read_threshold(self) -> int:
         text = self.threshold_var.get().strip()
-        if not text.isdigit():
+        if not text.isascii() or not text.isdigit():
             raise ValueError("threshold must be an integer from 0 to 255")
-        return validate_threshold(int(text))
+        try:
+            value = int(text)
+        except ValueError as exc:
+            raise ValueError("threshold must be an integer from 0 to 255") from exc
+        return validate_threshold(value)
 
     def run(self) -> None:
         if self.busy:
