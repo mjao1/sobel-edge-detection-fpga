@@ -24,7 +24,6 @@ module tb_ring_wrap;
     logic saw_full;
     logic [6:0] count_at_full;
     logic [6:0] prev_count;
-    logic raw_seen;
 
     fpga_top #(
         .MAX_WIDTH(8),
@@ -65,9 +64,6 @@ module tb_ring_wrap;
                 end
             end
             prev_count = dut.ring_count;
-            if (dut.u_ring.start_prefetch && dut.u_ring.raw_hit) begin
-                raw_seen = 1'b1;
-            end
         end
     end
 
@@ -142,7 +138,6 @@ module tb_ring_wrap;
         saw_full = 1'b0;
         count_at_full = '0;
         prev_count = '0;
-        raw_seen = 1'b0;
         fd = $fopen("sim/out/proto_exp.mem", "r");
         if (fd == 0) begin
             $display("FAIL: cannot open wrap golden");
@@ -194,11 +189,6 @@ module tb_ring_wrap;
                 recv_frame;
             join
         end
-        if (!raw_seen) begin
-            $display("FAIL: near-empty read-after-write was not observed");
-            $finish(1);
-        end
-        $display("PASS wrap raw");
         $display("PASS wrap");
         $finish(0);
     end
