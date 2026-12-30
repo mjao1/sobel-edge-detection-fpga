@@ -151,7 +151,7 @@ def main() -> int:
     proc = subprocess.run(["vvp", str(wrap)], cwd=ROOT, text=True, capture_output=True)
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
-    if sim_failed(proc) or "PASS wrap" not in proc.stdout:
+    if sim_failed(proc) or "PASS wrap" not in proc.stdout or "PASS wrap raw" not in proc.stdout:
         raise SystemExit("ring wrap test failed")
     print("ALL PASS", flush=True)
     return 0
