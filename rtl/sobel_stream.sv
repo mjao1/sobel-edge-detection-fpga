@@ -6,6 +6,7 @@ module sobel_stream #(
     input  logic        clk_i,
     input  logic        rst_i,
     input  logic        frame_start_i,
+    input  logic        abort_i,
     input  logic [15:0] width_i,
     input  logic [15:0] height_i,
     input  logic [7:0]  threshold_i,
@@ -147,7 +148,16 @@ module sobel_stream #(
         out_valid = 1'b0;
         out_data = 8'h00;
 
-        if (frame_start_i) begin
+        if (abort_i) begin
+            pix_state_d = ST_IDLE;
+            frame_active_d = 1'b0;
+            result_valid_d = 1'b0;
+            x_d = '0;
+            y_d = 16'd0;
+            out_x_d = 16'd0;
+            out_y_d = 16'd0;
+            out_cnt_d = 32'd0;
+        end else if (frame_start_i) begin
             pix_state_d = ST_IDLE;
             x_d = '0;
             y_d = 16'd0;

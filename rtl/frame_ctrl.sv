@@ -1,13 +1,13 @@
 // Frame protocol FSM: hunt for sync, parse header, then stream W*H pixels.
 // A bad stop bit in the pixel state still counts as a pixel so the frame stays aligned.
-// Mid-frame idle of 5 ms returns to sync hunt. Bytes that arrive while waiting for
-// the edge map to finish are held and consumed as the next header after frame_done.
+// Mid-frame idle of 500 ms returns to sync hunt and aborts the frame.
+// One byte that arrives while the result ring drains is held for the next header.
 
 module frame_ctrl #(
     parameter int unsigned MAX_WIDTH  = 1280,
     parameter int unsigned MAX_HEIGHT = 720,
     parameter int unsigned CLK_HZ     = 100_000_000,
-    parameter int unsigned IDLE_MS    = 5
+    parameter int unsigned IDLE_MS    = 500
 )(
     input  logic        clk_i,
     input  logic        rst_i,
@@ -22,7 +22,8 @@ module frame_ctrl #(
     output logic        frame_start_o,
     output logic [15:0] width_o,
     output logic [15:0] height_o,
-    output logic [7:0]  threshold_o
+    output logic [7:0]  threshold_o,
+    output logic        abort_o
 );
 
     localparam logic [7:0] SYNC_BYTE = 8'hA5;
@@ -63,6 +64,7 @@ module frame_ctrl #(
     logic rx_hold_valid_d;
     logic [IDLE_W-1:0] idle_cnt_d;
     logic frame_start_d;
+    logic abort_d;
     logic pixel_fire;
     logic rx_take;
     logic rx_event;
@@ -94,6 +96,7 @@ module frame_ctrl #(
         rx_hold_valid_d = rx_hold_valid_q;
         idle_cnt_d = idle_cnt_q;
         frame_start_d = 1'b0;
+        abort_d = 1'b0;
 
         if (pixel_fire) begin
             pixel_hold_valid_d = 1'b0;
@@ -103,7 +106,11 @@ module frame_ctrl #(
             rx_hold_valid_d = 1'b0;
         end
 
-        if (rx_event && (!rx_hold_valid_q || rx_take)) begin
+        if (rx_valid_i && (!rx_hold_valid_q || rx_take)) begin
+            rx_hold_d = rx_data_i;
+            rx_hold_valid_d = 1'b1;
+        end
+        if (rx_frame_err_i && (state_q == ST_PIXELS) && (!rx_hold_valid_q || rx_take)) begin
             rx_hold_d = rx_data_i;
             rx_hold_valid_d = 1'b1;
         end
@@ -185,11 +192,20 @@ module frame_ctrl #(
             default: state_d = ST_SYNC;
         endcase
 
+        if (rx_frame_err_i && (state_q != ST_PIXELS) && (state_q != ST_SYNC) && (state_q != ST_WAIT_DONE)) begin
+            state_d = ST_SYNC;
+            pixel_hold_valid_d = 1'b0;
+            rx_hold_valid_d = 1'b0;
+            idle_cnt_d = '0;
+            abort_d = 1'b1;
+        end
+
         if (idle_timeout) begin
             state_d = ST_SYNC;
             pixel_hold_valid_d = 1'b0;
             rx_hold_valid_d = 1'b0;
             idle_cnt_d = '0;
+            abort_d = 1'b1;
         end
     end
 
@@ -206,6 +222,7 @@ module frame_ctrl #(
             rx_hold_valid_q    <= 1'b0;
             idle_cnt_q         <= '0;
             frame_start_o      <= 1'b0;
+            abort_o            <= 1'b0;
         end else begin
             state_q            <= state_d;
             width_q            <= width_d;
@@ -218,6 +235,7 @@ module frame_ctrl #(
             rx_hold_valid_q    <= rx_hold_valid_d;
             idle_cnt_q         <= idle_cnt_d;
             frame_start_o      <= frame_start_d;
+            abort_o            <= abort_d;
         end
     end
 
