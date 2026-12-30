@@ -19,8 +19,7 @@ module sobel_stream #(
     output logic        pixel_ready_o,
     output logic        out_valid_o,
     output logic        out_bit_o,
-    output logic        frame_done_o,
-    output logic        overflow_o
+    output logic        frame_done_o
 );
 
     localparam int unsigned ADDR_W = $clog2(MAX_WIDTH);
@@ -92,8 +91,7 @@ module sobel_stream #(
     logic last_pixel_d;
     logic is_border_d;
     logic frame_done_d;
-    logic out_valid;
-    logic out_bit;
+    logic overflow_q;
     logic overflow_d;
 
     logic pixel_accept;
@@ -117,8 +115,6 @@ module sobel_stream #(
     assign result_match = result_valid_q && (result_x_q == out_x_q) && (result_y_q == out_y_q);
     assign out_can_emit = frame_active_q && more_pixels_q && (is_border_q || result_match);
     assign out_fire = out_can_emit && out_ready_i;
-    assign out_valid_o = out_valid;
-    assign out_bit_o = out_bit;
 
     always_comb begin
         pix_state_d = pix_state_q;
@@ -137,9 +133,9 @@ module sobel_stream #(
         last_pixel_d = last_pixel_q;
         is_border_d = is_border_q;
         frame_done_d = 1'b0;
-        overflow_d = overflow_o;
-        out_valid = 1'b0;
-        out_bit = 1'b0;
+        overflow_d = overflow_q;
+        out_valid_o = 1'b0;
+        out_bit_o = 1'b0;
 
         if (abort_i) begin
             pix_state_d = ST_IDLE;
@@ -191,8 +187,8 @@ module sobel_stream #(
             endcase
 
             if (out_can_emit) begin
-                out_valid = 1'b1;
-                out_bit = !is_border_q && result_bit_q;
+                out_valid_o = 1'b1;
+                out_bit_o = !is_border_q && result_bit_q;
             end
 
             if (out_fire) begin
@@ -288,7 +284,7 @@ module sobel_stream #(
             last_pixel_q   <= 1'b0;
             is_border_q    <= 1'b0;
             frame_done_o   <= 1'b0;
-            overflow_o     <= 1'b0;
+            overflow_q     <= 1'b0;
         end else begin
             pix_state_q    <= pix_state_d;
             x_q            <= x_d;
@@ -306,7 +302,7 @@ module sobel_stream #(
             last_pixel_q   <= last_pixel_d;
             is_border_q    <= is_border_d;
             frame_done_o   <= frame_done_d;
-            overflow_o     <= overflow_d;
+            overflow_q     <= overflow_d;
 
             if (frame_start_i) begin
                 width_q       <= width_i;
@@ -314,7 +310,7 @@ module sobel_stream #(
                 threshold_q   <= threshold_i;
                 pixel_total_q <= pixel_total_i;
                 pixel_total_m1_q <= pixel_total_m1_i;
-                overflow_o    <= 1'b0;
+                overflow_q    <= 1'b0;
             end
 
             if (pix_state_q == ST_PIPE) begin

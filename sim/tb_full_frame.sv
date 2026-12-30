@@ -98,7 +98,7 @@ module tb_full_frame;
             begin
                 while (tx_count < NPIX) begin
                     @(posedge clk_i);
-                    if (dut.u_sobel_stream.overflow_o || (dut.fifo_wr_en && dut.fifo_full)) begin
+                    if (dut.u_sobel_stream.overflow_q || (dut.fifo_wr_en && dut.fifo_full)) begin
                         $display("FAIL: overflow or write while full");
                         $finish(1);
                     end
@@ -110,7 +110,7 @@ module tb_full_frame;
                         $display("FAIL: pixel accepted before pixel total valid");
                         $finish(1);
                     end
-                    if (dut.tx_start) begin
+                    if (dut.fifo_rd_en) begin
                         tx_byte = dut.tx_data;
                         if (tx_byte !== exp_mem[tx_count]) begin
                             mismatches = mismatches + 1;

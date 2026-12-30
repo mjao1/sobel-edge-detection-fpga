@@ -37,7 +37,6 @@ module fpga_top #(
     logic frame_abort;
     logic sobel_out_valid;
     logic sobel_out_bit;
-    logic sobel_overflow;
     logic fifo_full;
     logic fifo_empty;
     logic fifo_bit;
@@ -46,7 +45,6 @@ module fpga_top #(
     logic [$clog2(FIFO_DEPTH+1)-1:0] fifo_count;
 
     logic tx_ready;
-    logic tx_start;
     logic [7:0] tx_data;
 
     uart_rx #(
@@ -104,8 +102,7 @@ module fpga_top #(
         .pixel_ready_o(pixel_ready),
         .out_valid_o(sobel_out_valid),
         .out_bit_o(sobel_out_bit),
-        .frame_done_o(frame_done),
-        .overflow_o(sobel_overflow)
+        .frame_done_o(frame_done)
     );
 
     assign fifo_wr_en = sobel_out_valid && !fifo_full;
@@ -126,7 +123,6 @@ module fpga_top #(
     );
 
     assign fifo_rd_en = tx_ready && !fifo_empty && !frame_abort;
-    assign tx_start = fifo_rd_en;
     assign tx_data = fifo_bit ? 8'hFF : 8'h00;
 
     uart_tx #(
@@ -136,7 +132,7 @@ module fpga_top #(
         .clk_i(clk_i),
         .rst_i(rst_sync_q || frame_abort),
         .data_i(tx_data),
-        .start_i(tx_start),
+        .start_i(fifo_rd_en),
         .tx_o(uart_tx_o),
         .ready_o(tx_ready)
     );
@@ -148,7 +144,7 @@ module fpga_top #(
 
 `ifndef SYNTHESIS
     always @(posedge clk_i) begin
-        if (!rst_sync_q && sobel_overflow) begin
+        if (!rst_sync_q && u_sobel_stream.overflow_q) begin
             $fatal(1, "sobel overflow");
         end
         if (!rst_sync_q && (fifo_count > FIFO_DEPTH[$clog2(FIFO_DEPTH+1)-1:0])) begin

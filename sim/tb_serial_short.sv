@@ -82,7 +82,7 @@ module tb_serial_short;
                     interior_drained_max = dut.fifo_count;
                 end
             end
-            if (dut.u_sobel_stream.overflow_o || (dut.fifo_wr_en && dut.fifo_full)) begin
+            if (dut.u_sobel_stream.overflow_q || (dut.fifo_wr_en && dut.fifo_full)) begin
                 $display("FAIL: fifo overflow");
                 $finish(1);
             end
