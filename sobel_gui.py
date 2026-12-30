@@ -4,13 +4,28 @@
 from __future__ import annotations
 
 import queue
+import sys
 import threading
 import time
-import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
 
-from PIL import Image, ImageTk
-from serial.tools import list_ports
+try:
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, ttk
+except ImportError:
+    print("Install tkinter: python3-tk", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    from PIL import Image, ImageTk
+except ImportError:
+    print("Install Pillow with ImageTk support", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    from serial.tools import list_ports
+except ImportError:
+    print("Install pyserial: pip install pyserial", file=sys.stderr)
+    sys.exit(1)
 
 from sobel_host import prepare_image, send_frame, validate_threshold
 
