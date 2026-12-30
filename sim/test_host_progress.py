@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import struct
 import sys
 import tempfile
 import threading
@@ -38,6 +39,7 @@ class PacedSerial:
         self._ready_rows = 0
         self._next_row_at = 0.0
         self._result = b""
+        self.written = bytearray()
 
     def __enter__(self) -> PacedSerial:
         return self
@@ -54,6 +56,7 @@ class PacedSerial:
 
     def write(self, payload: bytes) -> int:
         with self._lock:
+            self.written.extend(payload)
             self._tx.extend(payload)
             self._consume_tx()
         return len(payload)
@@ -137,22 +140,39 @@ def check_partial_image() -> None:
         raise SystemExit("partial edge image did not keep unfinished rows black")
 
 
+def expected_header(width: int, height: int, threshold: int) -> bytes:
+    return bytes([0xA5]) + struct.pack("<HHB", width, height, threshold)
+
+
 def check_progress_callback() -> None:
     width, height, threshold = 8, 6, 40
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "in.png"
         img = make_image(path, width, height)
         seen: list[int] = []
+        ports: list[PacedSerial] = []
 
         def progress(data: bytes) -> None:
             seen.append(len(data))
 
+        def factory(port: str, baudrate: int, timeout: float) -> PacedSerial:
+            serial_port = PacedSerial(port, baudrate, timeout)
+            ports.append(serial_port)
+            return serial_port
+
         original = sobel_host.serial.Serial
-        sobel_host.serial.Serial = PacedSerial  # type: ignore[misc, assignment]
+        sobel_host.serial.Serial = factory  # type: ignore[misc, assignment]
         try:
             result = sobel_host.send_frame("fake", img, threshold, progress=progress)
         finally:
             sobel_host.serial.Serial = original  # type: ignore[misc]
+
+    if len(ports) != 1:
+        raise SystemExit(f"expected one fake serial, got {len(ports)}")
+    got_header = bytes(ports[0].written[:6])
+    want_header = expected_header(width, height, threshold)
+    if got_header != want_header:
+        raise SystemExit(f"header mismatch: got {got_header.hex()} want {want_header.hex()}")
 
     expected = sobel_edge_map(img.tobytes(), width, height, threshold)
     if result != expected:
@@ -179,9 +199,9 @@ def check_loopback() -> None:
         master, slave = os.openpty()
         port = os.ttyname(slave)
         stop = threading.Event()
+        buf = bytearray()
 
         def responder() -> None:
-            buf = bytearray()
             result = b""
             sent = 0
             try:
@@ -213,6 +233,10 @@ def check_loopback() -> None:
             thread.join(timeout=1)
         if got != sobel_edge_map(img.tobytes(), width, height, threshold):
             raise SystemExit("loopback image mismatch")
+        got_header = bytes(buf[:6])
+        want_header = expected_header(width, height, threshold)
+        if got_header != want_header:
+            raise SystemExit(f"loopback header mismatch: got {got_header.hex()} want {want_header.hex()}")
         print("LOOPBACK matched", flush=True)
 
 
