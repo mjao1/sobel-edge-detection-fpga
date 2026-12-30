@@ -132,6 +132,8 @@ def main() -> int:
     run_case(eq_w, eq_h, eq_t, eq_img, "5x5_thresh_eq")
 
     run_full_frame()
+    proto_pix = bytes(20 if (i % 8) < 4 else 200 for i in range(64))
+    write_mem(OUT / "proto_exp.mem", sobel_edge_map(proto_pix, 8, 8, 40))
     proto = OUT / "tb_proto.vvp"
     compile_tb(SIM / "tb_proto.sv", proto)
     proc = subprocess.run(["vvp", str(proto)], cwd=ROOT, text=True, capture_output=True)
@@ -139,6 +141,13 @@ def main() -> int:
     sys.stderr.write(proc.stderr)
     if proc.returncode != 0 or "PASS proto" not in proc.stdout or "FAIL" in proc.stdout:
         raise SystemExit("protocol tests failed")
+    wrap = OUT / "tb_ring_wrap.vvp"
+    compile_tb(SIM / "tb_ring_wrap.sv", wrap)
+    proc = subprocess.run(["vvp", str(wrap)], cwd=ROOT, text=True, capture_output=True)
+    sys.stdout.write(proc.stdout)
+    sys.stderr.write(proc.stderr)
+    if proc.returncode != 0 or "PASS wrap" not in proc.stdout or "FAIL" in proc.stdout:
+        raise SystemExit("ring wrap test failed")
     print("ALL PASS", flush=True)
     return 0
 

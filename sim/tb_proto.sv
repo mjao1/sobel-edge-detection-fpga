@@ -10,9 +10,14 @@ module tb_proto;
     logic uart_rx_i;
     logic uart_tx_o;
     integer rx_bytes;
+    integer gfd;
+    integer gscan;
+    integer gi;
+    logic [7:0] gold [0:63];
 
     fpga_top #(
-        .IDLE_MS(IDLE_MS)
+        .IDLE_MS(IDLE_MS),
+        .IDLE_CYCLES(12000)
     ) dut (
         .clk_i(clk_i),
         .rst_i(rst_i),
@@ -105,15 +110,18 @@ module tb_proto;
                 begin
                     send_header(w, h, t);
                     for (si = 0; si < w * h; si = si + 1) begin
-                        pix = (si[0]) ? 8'd200 : 8'd20;
+                        pix = ((si % w) < (w / 2)) ? 8'd20 : 8'd200;
                         send_byte(pix, bad_pixel && (si == 3));
                     end
                 end
                 begin
                     for (ri = 0; ri < w * h; ri = ri + 1) begin
                         recv_byte(got);
-                        if (got !== 8'h00 && got !== 8'hFF) begin
+                        if (got !== gold[ri]) begin
                             mism = mism + 1;
+                            if (mism <= 4) begin
+                                $display("MISMATCH idx=%0d got=%02h exp=%02h", ri, got, gold[ri]);
+                            end
                         end
                     end
                 end
@@ -127,6 +135,20 @@ module tb_proto;
     endtask
 
     initial begin
+        gfd = $fopen("sim/out/proto_exp.mem", "r");
+        if (gfd == 0) begin
+            $display("FAIL: cannot open proto golden");
+            $finish(1);
+        end
+        for (gi = 0; gi < 64; gi = gi + 1) begin
+            gscan = $fscanf(gfd, "%h\n", gold[gi]);
+            if (gscan != 1) begin
+                $display("FAIL: short proto golden");
+                $finish(1);
+            end
+        end
+        $fclose(gfd);
+
         rst_i = 1'b1;
         uart_rx_i = 1'b1;
         repeat (8) @(posedge clk_i);
@@ -151,16 +173,29 @@ module tb_proto;
         run_frame(8, 8, 40, 0);
 
         send_header(8, 8, 40);
-        send_byte(8'd20, 0);
-        send_byte(8'd20, 0);
-        #(2_000_000);
+        for (gi = 0; gi < 40; gi = gi + 1) begin
+            send_byte((gi % 8) < 4 ? 8'd20 : 8'd200, 0);
+        end
+        wait (uart_tx_o === 1'b0);
+        @(posedge clk_i);
+        force dut.frame_abort = 1'b1;
+        @(posedge clk_i);
+        release dut.frame_abort;
+        repeat (2) @(posedge clk_i);
+        if (uart_tx_o !== 1'b1) begin
+            $display("FAIL: TX not idle after abort");
+            $finish(1);
+        end
+        expect_idle(2000);
+        wait (dut.u_frame_ctrl.state_q == 0);
+        $display("PASS abort");
         run_frame(8, 8, 40, 0);
         $display("PASS proto");
         $finish(0);
     end
 
     initial begin
-        #20_000_000;
+        #5_000_000;
         $display("FAIL: proto timeout state %0d count %0d pix %0d rx %0d", dut.u_frame_ctrl.state_q, dut.ring_count, dut.u_frame_ctrl.pixel_cnt_q, rx_bytes);
         $finish(1);
     end
