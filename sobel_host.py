@@ -72,6 +72,36 @@ def frame_timeout_s(width: int, height: int) -> float:
     return max(2.0, 4.0 * bits / float(BAUD) + 1.0)
 
 
+def validate_threshold(threshold: int) -> int:
+    if not 0 <= threshold <= 255:
+        raise ValueError("threshold must be in 0..255")
+    return threshold
+
+
+def pack_header(width: int, height: int, threshold: int) -> bytes:
+    return bytes(
+        [
+            SYNC_BYTE,
+            width & 0xFF,
+            (width >> 8) & 0xFF,
+            height & 0xFF,
+            (height >> 8) & 0xFF,
+            threshold,
+        ]
+    )
+
+
+def prepare_image(path: str, resize: tuple[int, int] | None = None) -> Image.Image:
+    return load_gray(path, resize)
+
+
+def send_frame(port: str, img: Image.Image, threshold: int) -> bytes:
+    threshold = validate_threshold(threshold)
+    payload = pack_header(img.width, img.height, threshold) + img.tobytes()
+    timeout_s = frame_timeout_s(img.width, img.height)
+    return exchange(port, payload, img.width * img.height, timeout_s)
+
+
 def exchange(port: str, payload: bytes, result_len: int, timeout_s: float) -> bytes:
     result = bytearray()
     error: list[BaseException] = []
@@ -130,24 +160,14 @@ def main() -> int:
     parser.add_argument("--show", action="store_true", help="show the result image")
     args = parser.parse_args()
 
-    if not 0 <= args.threshold <= 255:
-        print("threshold must be in 0..255", file=sys.stderr)
+    try:
+        validate_threshold(args.threshold)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
 
-    img = load_gray(args.input, args.resize)
-    pixels = img.tobytes()
-    header = bytes(
-        [
-            SYNC_BYTE,
-            img.width & 0xFF,
-            (img.width >> 8) & 0xFF,
-            img.height & 0xFF,
-            (img.height >> 8) & 0xFF,
-            args.threshold,
-        ]
-    )
-    timeout_s = frame_timeout_s(img.width, img.height)
-    result = exchange(args.port, header + pixels, img.width * img.height, timeout_s)
+    img = prepare_image(args.input, args.resize)
+    result = send_frame(args.port, img, args.threshold)
     out = Image.frombytes("L", (img.width, img.height), result)
     out.save(args.output)
     print(f"wrote {args.output} ({img.width}x{img.height})")
