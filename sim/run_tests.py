@@ -153,6 +153,16 @@ def main() -> int:
     sys.stderr.write(proc.stderr)
     if sim_failed(proc) or "PASS fifo wrap" not in proc.stdout:
         raise SystemExit("fifo wrap test failed")
+
+    short_img = make_mixed(1280, 8)
+    write_mem(OUT / "exp_1280x8.mem", sobel_edge_map(short_img, 1280, 8, 40))
+    short = OUT / "tb_serial_short.vvp"
+    compile_tb(SIM / "tb_serial_short.sv", short)
+    proc = subprocess.run(["vvp", str(short)], cwd=ROOT, text=True, capture_output=True)
+    sys.stdout.write(proc.stdout)
+    sys.stderr.write(proc.stderr)
+    if sim_failed(proc) or "PASS: serial short frame" not in proc.stdout:
+        raise SystemExit("serial short frame failed")
     print("ALL PASS", flush=True)
     return 0
 
