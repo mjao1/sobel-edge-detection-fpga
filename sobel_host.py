@@ -12,6 +12,7 @@ import argparse
 import sys
 import threading
 import time
+from collections.abc import Callable
 
 from PIL import Image
 
@@ -95,14 +96,32 @@ def prepare_image(path: str, resize: tuple[int, int] | None = None) -> Image.Ima
     return load_gray(path, resize)
 
 
-def send_frame(port: str, img: Image.Image, threshold: int) -> bytes:
+def partial_edge_image(data: bytes, width: int, height: int) -> tuple[Image.Image, int]:
+    rows = min(height, len(data) // width) if width else 0
+    canvas = bytearray(width * height)
+    canvas[: rows * width] = data[: rows * width]
+    return Image.frombytes("L", (width, height), bytes(canvas)), rows
+
+
+def send_frame(
+    port: str,
+    img: Image.Image,
+    threshold: int,
+    progress: Callable[[bytes], None] | None = None,
+) -> bytes:
     threshold = validate_threshold(threshold)
     payload = pack_header(img.width, img.height, threshold) + img.tobytes()
     timeout_s = frame_timeout_s(img.width, img.height)
-    return exchange(port, payload, img.width * img.height, timeout_s)
+    return exchange(port, payload, img.width * img.height, timeout_s, progress)
 
 
-def exchange(port: str, payload: bytes, result_len: int, timeout_s: float) -> bytes:
+def exchange(
+    port: str,
+    payload: bytes,
+    result_len: int,
+    timeout_s: float,
+    progress: Callable[[bytes], None] | None = None,
+) -> bytes:
     result = bytearray()
     error: list[BaseException] = []
     lock = threading.Lock()
@@ -128,6 +147,9 @@ def exchange(port: str, payload: bytes, result_len: int, timeout_s: float) -> by
                     if chunk:
                         with lock:
                             result.extend(chunk)
+                            snapshot = bytes(result) if progress is not None else b""
+                        if progress is not None:
+                            progress(snapshot)
             except BaseException as exc:  # noqa: BLE001
                 error.append(exc)
 

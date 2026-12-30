@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""Check host CLI output and progressive result delivery."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "sim"))
+
+import sobel_host  # noqa: E402
+from sobel_golden import sobel_edge_map  # noqa: E402
+from sobel_host import partial_edge_image  # noqa: E402
+
+
+class PacedSerial:
+    """Fake UART that returns one result row at a time."""
+
+    def __init__(self, port: str, baudrate: int, timeout: float, row_delay_s: float = 0.02) -> None:
+        del port, baudrate, timeout
+        self.row_delay_s = row_delay_s
+        self._rx = bytearray()
+        self._tx = bytearray()
+        self._lock = threading.Lock()
+        self._width = 0
+        self._height = 0
+        self._threshold = 0
+        self._header = bytearray()
+        self._pixels = bytearray()
+        self._ready_rows = 0
+        self._next_row_at = 0.0
+        self._result = b""
+
+    def __enter__(self) -> PacedSerial:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def reset_input_buffer(self) -> None:
+        with self._lock:
+            self._rx.clear()
+
+    def reset_output_buffer(self) -> None:
+        return None
+
+    def write(self, payload: bytes) -> int:
+        with self._lock:
+            self._tx.extend(payload)
+            self._consume_tx()
+        return len(payload)
+
+    def flush(self) -> None:
+        return None
+
+    @property
+    def in_waiting(self) -> int:
+        with self._lock:
+            self._release_rows()
+            return len(self._rx)
+
+    def read(self, size: int) -> bytes:
+        deadline = time.time() + 0.05
+        while True:
+            with self._lock:
+                self._release_rows()
+                if self._rx:
+                    chunk = bytes(self._rx[:size])
+                    del self._rx[:size]
+                    return chunk
+            if time.time() >= deadline:
+                return b""
+            time.sleep(0.001)
+
+    def _consume_tx(self) -> None:
+        data = bytes(self._tx)
+        self._tx.clear()
+        if len(self._header) < 6:
+            need = 6 - len(self._header)
+            self._header.extend(data[:need])
+            data = data[need:]
+            if len(self._header) < 6:
+                return
+            if self._header[0] != 0xA5:
+                raise RuntimeError("missing sync")
+            self._width = self._header[1] | (self._header[2] << 8)
+            self._height = self._header[3] | (self._header[4] << 8)
+            self._threshold = self._header[5]
+        self._pixels.extend(data)
+        if len(self._pixels) < self._width * self._height:
+            return
+        self._result = sobel_edge_map(
+            bytes(self._pixels[: self._width * self._height]),
+            self._width,
+            self._height,
+            self._threshold,
+        )
+        self._next_row_at = time.time()
+
+    def _release_rows(self) -> None:
+        if not self._result or self._ready_rows >= self._height:
+            return
+        now = time.time()
+        while self._ready_rows < self._height and now >= self._next_row_at:
+            start = self._ready_rows * self._width
+            self._rx.extend(self._result[start : start + self._width])
+            self._ready_rows += 1
+            self._next_row_at += self.row_delay_s
+
+
+def make_image(path: Path, width: int, height: int) -> Image.Image:
+    pix = bytearray(width * height)
+    for y in range(height):
+        for x in range(width):
+            pix[y * width + x] = 20 if x < width // 2 else 200
+    img = Image.frombytes("L", (width, height), bytes(pix))
+    img.save(path)
+    return img
+
+
+def check_partial_image() -> None:
+    width, height = 4, 3
+    data = bytes([0xFF] * 4 + [0x00] * 4)
+    img, rows = partial_edge_image(data, width, height)
+    if rows != 2:
+        raise SystemExit(f"expected 2 complete rows, got {rows}")
+    raw = img.tobytes()
+    if raw[:8] != data or raw[8:] != bytes(4):
+        raise SystemExit("partial edge image did not keep unfinished rows black")
+
+
+def check_progress_callback() -> None:
+    width, height, threshold = 8, 6, 40
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "in.png"
+        img = make_image(path, width, height)
+        seen: list[int] = []
+
+        def progress(data: bytes) -> None:
+            seen.append(len(data))
+
+        original = sobel_host.serial.Serial
+        sobel_host.serial.Serial = PacedSerial  # type: ignore[misc, assignment]
+        try:
+            result = sobel_host.send_frame("fake", img, threshold, progress=progress)
+        finally:
+            sobel_host.serial.Serial = original  # type: ignore[misc]
+
+    expected = sobel_edge_map(img.tobytes(), width, height, threshold)
+    if result != expected:
+        raise SystemExit("paced loopback result mismatch")
+    if not seen:
+        raise SystemExit("progress callback never ran")
+    if seen[-1] != width * height:
+        raise SystemExit(f"final progress count {seen[-1]} != {width * height}")
+    partial = [n for n in seen if 0 < n < width * height]
+    if not partial:
+        raise SystemExit(f"no intermediate progress counts: {seen}")
+    complete = [n for n in partial if n % width == 0]
+    if not complete:
+        raise SystemExit(f"no complete intermediate rows: {seen}")
+    print(f"PROGRESS counts={seen}", flush=True)
+
+
+def check_cli_loopback() -> None:
+    width, height, threshold = 8, 6, 40
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "in.png"
+        out = Path(tmp) / "edges.png"
+        make_image(src, width, height)
+        master, slave = os.openpty()
+        port = os.ttyname(slave)
+        stop = threading.Event()
+
+        def responder() -> None:
+            buf = bytearray()
+            result = b""
+            sent = 0
+            try:
+                while not stop.is_set():
+                    try:
+                        chunk = os.read(master, 256)
+                    except OSError:
+                        return
+                    if not chunk:
+                        return
+                    buf.extend(chunk)
+                    if not result and len(buf) >= 6 + width * height:
+                        pixels = bytes(buf[6 : 6 + width * height])
+                        result = sobel_edge_map(pixels, width, height, threshold)
+                    if result and sent < len(result):
+                        n = os.write(master, result[sent:])
+                        sent += n
+            except OSError:
+                return
+
+        thread = threading.Thread(target=responder, daemon=True)
+        thread.start()
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "sobel_host.py"),
+                "--port",
+                port,
+                "--input",
+                str(src),
+                "--threshold",
+                str(threshold),
+                "--output",
+                str(out),
+            ],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        stop.set()
+        os.close(master)
+        os.close(slave)
+        thread.join(timeout=1)
+        if proc.returncode != 0:
+            raise SystemExit(f"cli failed: {proc.stderr}")
+        expected = f"wrote {out} ({width}x{height})\n"
+        if proc.stdout != expected:
+            raise SystemExit(f"cli stdout changed: {proc.stdout!r}")
+        got = Image.open(out).convert("L").tobytes()
+        pixels = Image.open(src).convert("L").tobytes()
+        if got != sobel_edge_map(pixels, width, height, threshold):
+            raise SystemExit("cli loopback image mismatch")
+        print("CLI stdout unchanged", flush=True)
+
+
+def check_gui_partial() -> None:
+    if not os.environ.get("DISPLAY"):
+        print("GUI partial skipped: no display", flush=True)
+        return
+
+    import tkinter as tk
+
+    from sobel_gui import SobelGui
+
+    width, height, threshold = 16, 12, 40
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "in.png"
+        img = make_image(path, width, height)
+        original = sobel_host.serial.Serial
+
+        def factory(port: str, baudrate: int, timeout: float) -> PacedSerial:
+            return PacedSerial(port, baudrate, timeout, row_delay_s=0.05)
+
+        sobel_host.serial.Serial = factory  # type: ignore[misc, assignment]
+        root = tk.Tk()
+        try:
+            gui = SobelGui(root)
+            gui.sent_image = img
+            gui.source_size = (width, height)
+            gui.show_image(gui.input_label, img, "input")
+            gui.port_var.set("SIM")
+            gui.run()
+            partial = ""
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                root.update()
+                status = gui.status_var.get()
+                if " rows " in status:
+                    got, total = status.rsplit(" rows ", 1)[1].split("/")
+                    if 0 < int(got) < int(total):
+                        partial = status
+                        break
+                time.sleep(0.02)
+            if not partial:
+                raise SystemExit(f"GUI never showed a partial frame: {gui.status_var.get()!r}")
+            print(f"GUI partial {partial}", flush=True)
+            finish = time.time() + 5
+            while gui.busy and time.time() < finish:
+                root.update()
+                time.sleep(0.02)
+            if gui.busy:
+                raise SystemExit("GUI run did not finish")
+        finally:
+            sobel_host.serial.Serial = original  # type: ignore[misc]
+            root.destroy()
+
+
+def main() -> int:
+    check_partial_image()
+    check_progress_callback()
+    check_cli_loopback()
+    check_gui_partial()
+    print("PASS progress", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

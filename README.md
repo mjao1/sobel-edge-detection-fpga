@@ -64,7 +64,7 @@ The same host is also available as a desktop window:
 python sobel_gui.py
 ```
 
-Choose the serial port, open an image, set the threshold, and press **Run**. **Save edges** writes the returned edge map.
+Choose the serial port, open an image, set the threshold, and press **Run**. While the frame is running, the edge panel shows each complete row as it arrives. **Save edges** writes the returned edge map.
 
 ## Project Structure
 

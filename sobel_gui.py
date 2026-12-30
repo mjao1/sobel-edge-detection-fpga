@@ -27,7 +27,7 @@ except ImportError:
     print("Install pyserial: pip install pyserial", file=sys.stderr)
     sys.exit(1)
 
-from sobel_host import prepare_image, send_frame, validate_threshold
+from sobel_host import partial_edge_image, prepare_image, send_frame, validate_threshold
 
 PREVIEW_W = 420
 PREVIEW_H = 320
@@ -57,6 +57,10 @@ class SobelGui:
         self.edge_photo: ImageTk.PhotoImage | None = None
         self.busy = False
         self.results: queue.Queue[tuple[str, object]] = queue.Queue()
+        self.progress_lock = threading.Lock()
+        self.progress_bytes = b""
+        self.progress_size = (0, 0)
+        self.progress_rows = -1
 
         controls = ttk.Frame(root, padding=8)
         controls.pack(fill=tk.X)
@@ -175,17 +179,38 @@ class SobelGui:
 
         self.busy = True
         self.set_controls(False)
-        self.status_var.set(self.size_text(self.sent_image) + "  running...")
+        with self.progress_lock:
+            self.progress_bytes = b""
+            self.progress_size = (self.sent_image.width, self.sent_image.height)
+        self.progress_rows = -1
+        self.show_progress()
         img = self.sent_image
         thread = threading.Thread(target=self.worker, args=(port, img, threshold), daemon=True)
         thread.start()
 
+    def note_progress(self, data: bytes) -> None:
+        with self.progress_lock:
+            self.progress_bytes = data
+
+    def show_progress(self) -> None:
+        with self.progress_lock:
+            data = self.progress_bytes
+            width, height = self.progress_size
+        if width < 1 or height < 1:
+            return
+        edge, rows = partial_edge_image(data, width, height)
+        if rows == self.progress_rows:
+            return
+        self.progress_rows = rows
+        self.show_image(self.edge_label, edge, "edge")
+        assert self.sent_image is not None
+        self.status_var.set(f"{self.size_text(self.sent_image)}  rows {rows}/{height}")
+
     def worker(self, port: str, img: Image.Image, threshold: int) -> None:
         started = time.time()
         try:
-            result = send_frame(port, img, threshold)
-            edge = Image.frombytes("L", (img.width, img.height), result)
-            self.results.put(("ok", (edge, time.time() - started)))
+            result = send_frame(port, img, threshold, progress=self.note_progress)
+            self.results.put(("ok", (result, img.width, img.height, time.time() - started)))
         except Exception as exc:  # noqa: BLE001
             self.results.put(("error", str(exc)))
 
@@ -193,6 +218,8 @@ class SobelGui:
         try:
             kind, payload = self.results.get_nowait()
         except queue.Empty:
+            if self.busy:
+                self.show_progress()
             self.root.after(100, self.poll_results)
             return
         self.busy = False
@@ -200,7 +227,8 @@ class SobelGui:
         if kind == "error":
             self.status_var.set(f"Error: {payload}")
         else:
-            edge, elapsed = payload  # type: ignore[misc]
+            result, width, height, elapsed = payload  # type: ignore[misc]
+            edge = Image.frombytes("L", (width, height), result)
             self.edge_image = edge
             self.show_image(self.edge_label, edge, "edge")
             assert self.sent_image is not None
