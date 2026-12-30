@@ -1,6 +1,6 @@
 ## Project Overview
 
-A Sobel edge detector in synthesizable SystemVerilog on a Nexys A7-100T. A Python host converts an image to grayscale and streams it over UART. The FPGA runs a 3x3 Sobel filter and returns a binary edge map.
+A Sobel edge detector in synthesizable SystemVerilog on a Nexys A7-100T. The Python host converts an image to grayscale and streams it over UART. The FPGA returns a binary edge map.
 
 <p align="center">
   <img src="assets/sobel-edge-detection-fpga-diagram.png" width="100%" alt="Sobel FPGA block diagram">
@@ -24,7 +24,7 @@ The host sends a 6-byte header, then `width * height` pixel bytes, row by row.
 | 3-4 | Height, unsigned 16-bit little-endian |
 | 5 | Threshold |
 
-The FPGA returns `width * height` bytes over 3Mbaud 8N1 UART (RX at 3,000,000 baud, TX at 3,022,500 baud so result buffer drains faster than pixels arrive).
+The FPGA returns `width * height` bytes. The link is 8N1. RX runs at 3,000,000 baud. TX runs at 3,022,500 baud so the result FIFO drains faster than pixels arrive.
 
 If a header or pixel state sees no byte for 500 ms, the frame is aborted and the parser returns to sync.
 
@@ -54,7 +54,7 @@ Run `python sobel_host.py`, send an image over the board USB-UART bridge, and sa
    python sobel_host.py
    ```
 
-If the image is wider than 1280 or taller than 720, the host downscales it to fit inside 1280x720 and keeps the aspect ratio.
+The host downscales a larger image to fit and keeps the aspect ratio.
 
 Choose the serial port, open an image, set the threshold, and press **Run**. The threshold is 0–255 and defaults to 128. While the frame is running, the edge panel shows each complete row as it arrives. **Save edges** writes the returned edge map.
 
@@ -72,11 +72,11 @@ sobel-edge-detection-fpga/
 ## RTL Implementation
 
 - **fpga_top**: Board top level. Synchronizes reset, connects UART RX, the frame parser, the Sobel stream, the result FIFO, and UART TX
-- **uart_rx**: 8N1 receiver at 3,000,000 baud with a 2-FF synchronizer, 16x oversampling, and a stop-bit check
-- **uart_tx**: 8N1 transmitter at 3,022,500 baud. The fractional NCO keeps phase across bytes
-- **frame_ctrl**: Looks for `0xA5' header, parses it, checks the size limits, and streams `width * height` pixels
-- **sobel_stream**: Two line buffers, a 3x3 window, `|Gx| + |Gy|`, and a threshold compare, borders are forced to 0
-- **bit_fifo**: 8-entry by 1-bit register FIFO for result bits waiting on UART TX
+- **uart_rx**: 8N1 receiver with a 2-FF synchronizer, 16x oversampling, and a stop-bit check
+- **uart_tx**: 8N1 transmitter. The fractional NCO keeps phase across bytes
+- **frame_ctrl**: Checks the size limits and streams the pixels
+- **sobel_stream**: Builds the 3x3 window and writes each result bit
+- **bit_fifo**: Holds result bits until UART TX accepts them
 
 ## FPGA Implementation (`xc7a100tcsg324-1`)
 
@@ -116,4 +116,4 @@ verilator --lint-only -Wall --top-module fpga_top rtl/*.sv
 python3 sim/run_tests.py
 ```
 
-`sim/run_tests.py` builds the golden edge maps and runs the UART testbench at 3 Mbaud timing. The 1280x720 frame is checked on a fast path that injects a pixel only when the result FIFO is not full. The script also runs the protocol test, the FIFO wrap test, and a 1280x8 bit-serial frame that checks interior FIFO fill <= 2 after the startup drain. A passing run prints `ALL PASS`.
+`sim/run_tests.py` builds the golden edge maps and runs the UART testbench. The 1280x720 frame is checked on a fast path that injects a pixel only when the result FIFO is not full. The script also runs the protocol test, the FIFO wrap test, and a 1280x8 bit-serial frame that checks interior FIFO fill <= 2 after the startup drain. A passing run prints `ALL PASS`.
