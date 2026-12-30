@@ -65,9 +65,11 @@ class SobelGui:
         self.port_var = tk.StringVar()
         self.port_box = ttk.Combobox(controls, textvariable=self.port_var, width=18, state="readonly")
         self.port_box.pack(side=tk.LEFT, padx=4)
-        ttk.Button(controls, text="Refresh", command=self.refresh_ports).pack(side=tk.LEFT)
+        self.refresh_button = ttk.Button(controls, text="Refresh", command=self.refresh_ports)
+        self.refresh_button.pack(side=tk.LEFT)
 
-        ttk.Button(controls, text="Open image", command=self.open_image).pack(side=tk.LEFT, padx=8)
+        self.open_button = ttk.Button(controls, text="Open image", command=self.open_image)
+        self.open_button.pack(side=tk.LEFT, padx=8)
         ttk.Label(controls, text="Threshold").pack(side=tk.LEFT)
         self.threshold_var = tk.StringVar(value="128")
         self.threshold_box = ttk.Spinbox(
@@ -92,6 +94,14 @@ class SobelGui:
 
         self.refresh_ports()
         self.root.after(100, self.poll_results)
+
+    def set_controls(self, enabled: bool) -> None:
+        state = tk.NORMAL if enabled else tk.DISABLED
+        self.open_button.configure(state=state)
+        self.refresh_button.configure(state=state)
+        self.threshold_box.configure(state=state)
+        self.run_button.configure(state=state)
+        self.port_box.configure(state="readonly" if enabled else tk.DISABLED)
 
     def refresh_ports(self) -> None:
         ports = list_serial_ports()
@@ -160,7 +170,7 @@ class SobelGui:
             return
 
         self.busy = True
-        self.run_button.configure(state=tk.DISABLED)
+        self.set_controls(False)
         self.status_var.set(self.size_text(self.sent_image) + "  running...")
         img = self.sent_image
         thread = threading.Thread(target=self.worker, args=(port, img, threshold), daemon=True)
@@ -182,7 +192,7 @@ class SobelGui:
             self.root.after(100, self.poll_results)
             return
         self.busy = False
-        self.run_button.configure(state=tk.NORMAL)
+        self.set_controls(True)
         if kind == "error":
             self.status_var.set(f"Error: {payload}")
         else:
