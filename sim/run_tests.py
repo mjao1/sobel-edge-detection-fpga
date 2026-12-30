@@ -46,6 +46,11 @@ def make_threshold_equal() -> tuple[bytes, int, int, int]:
     return bytes(pix), width, height, threshold
 
 
+def sim_failed(proc: subprocess.CompletedProcess[str]) -> bool:
+    text = f"{proc.stdout}\n{proc.stderr}".upper()
+    return proc.returncode != 0 or "FAIL" in text or "ERROR" in text or "FATAL" in text
+
+
 def run_case(width: int, height: int, threshold: int, img: bytes, tag: str, reject: int = 0) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     exp = sobel_edge_map(img, width, height, threshold)
@@ -68,7 +73,7 @@ def run_case(width: int, height: int, threshold: int, img: bytes, tag: str, reje
     proc = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
-    if proc.returncode != 0 or "Mismatches: 0" not in proc.stdout or "FAIL" in proc.stdout:
+    if sim_failed(proc) or "Mismatches: 0" not in proc.stdout:
         raise SystemExit(f"case {tag} failed")
     print(f"PASS {tag} bytes={width * height}", flush=True)
 
@@ -101,7 +106,7 @@ def run_full_frame() -> None:
     proc = subprocess.run(["vvp", str(vvp)], cwd=ROOT, text=True, capture_output=True)
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
-    if proc.returncode != 0 or "Mismatches: 0" not in proc.stdout or "PASS: full frame" not in proc.stdout:
+    if sim_failed(proc) or "Mismatches: 0" not in proc.stdout or "PASS: full frame" not in proc.stdout:
         raise SystemExit("full frame failed")
 
 
@@ -139,14 +144,14 @@ def main() -> int:
     proc = subprocess.run(["vvp", str(proto)], cwd=ROOT, text=True, capture_output=True)
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
-    if proc.returncode != 0 or "PASS proto" not in proc.stdout or "FAIL" in proc.stdout:
+    if sim_failed(proc) or "PASS proto" not in proc.stdout:
         raise SystemExit("protocol tests failed")
     wrap = OUT / "tb_ring_wrap.vvp"
     compile_tb(SIM / "tb_ring_wrap.sv", wrap)
     proc = subprocess.run(["vvp", str(wrap)], cwd=ROOT, text=True, capture_output=True)
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
-    if proc.returncode != 0 or "PASS wrap" not in proc.stdout or "FAIL" in proc.stdout:
+    if sim_failed(proc) or "PASS wrap" not in proc.stdout:
         raise SystemExit("ring wrap test failed")
     print("ALL PASS", flush=True)
     return 0

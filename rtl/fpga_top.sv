@@ -141,9 +141,9 @@ module fpga_top #(
     end
 
 `ifndef SYNTHESIS
-    always_ff @(posedge clk_i) begin
+    always @(posedge clk_i) begin
         if (!rst_sync_q && sobel_overflow) begin
-            $error("sobel overflow");
+            $fatal(1, "sobel overflow");
         end
     end
 `endif
