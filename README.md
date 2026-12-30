@@ -1,6 +1,6 @@
 ## Project Overview
 
-A Sobel edge detector in synthesizable SystemVerilog on a Nexys A7-100T. A Python host converts an image to grayscale and streams it over UART. The FPGA runs a 3x3 Sobel filter and returns a binary edge map on the same link.
+A Sobel edge detector in synthesizable SystemVerilog on a Nexys A7-100T. A Python host converts an image to grayscale and streams it over UART. The FPGA runs a 3x3 Sobel filter and returns a binary edge map.
 
 <p align="center">
   <img src="assets/sobel-edge-detection-fpga-diagram.png" width="100%" alt="Sobel FPGA block diagram">
@@ -8,13 +8,10 @@ A Sobel edge detector in synthesizable SystemVerilog on a Nexys A7-100T. A Pytho
 
 ## Architecture Overview
 
-The host sends one frame. The FPGA filters it and sends the edge map back.
-
-- Input is an 8-bit grayscale image, width 1 to 1280 and height 1 to 720
+- Input is an 8-bit grayscale image, max 1280 x 720
 - The filter is a 3x3 Sobel window with two line buffers of 1280 pixels
-- An interior pixel is an edge when `|Gx| + |Gy|` is greater than the threshold
+- Edges are found when `|Gx| + |Gy|` is greater than the threshold
 - Border pixels are `0x00`
-- The reply byte is `0xFF` for an edge and `0x00` otherwise
 
 ### UART frame
 
@@ -27,11 +24,9 @@ The host sends a 6-byte header, then `width * height` pixel bytes, row by row.
 | 3-4 | Height, unsigned 16-bit little-endian |
 | 5 | Threshold |
 
-The FPGA replies with exactly `width * height` bytes. UART is 8N1 at 3 Mbaud. RX runs at 3,000,000 baud. TX runs at 3,022,500 baud so the result ring drains faster than pixels arrive.
+The FPGA returns `width * height` bytes over 3Mbaud 8N1 UART (RX at 3,000,000 baud, TX at 3,022,500 baud so result buffer drains faster than pixels arrive).
 
-A header with width 0, height 0, width above 1280, or height above 720 is dropped. The FPGA sends no reply and returns to sync hunt.
-
-A bad stop bit in the pixel payload still counts as one pixel, using the sampled data. A bad stop bit in the header returns to sync hunt. If a header or pixel state sees no byte for 500 ms, the frame is aborted and the parser returns to sync hunt. While the result ring drains, one extra received byte is held for the next header.
+If a header or pixel state sees no byte for 500 ms, the frame is aborted and the parser returns to sync.
 
 Result bits sit in a 1-bit ring of 921600 entries. TX expands each bit to `0x00` or `0xFF`.
 
@@ -59,7 +54,7 @@ Send an image over the board USB-UART bridge and save the edge map from `sobel_h
    python sobel_host.py --port /dev/ttyUSB1 --input image.png --threshold 128 --output edges.png
    ```
 
-The host always uses 3,000,000 baud. If the image is wider than 1280 or taller than 720, the host downscales it to fit inside 1280x720 and keeps the aspect ratio. It never upscales. The header carries the size that is actually sent.
+If the image is wider than 1280 or taller than 720, the host downscales it to fit inside 1280x720 and keeps the aspect ratio.
 
 Optional flags are `--resize WIDTHxHEIGHT` and `--show`. `--resize` cannot enlarge the source image. The host then fits the result inside 1280x720. `--threshold` defaults to 128 and must be in 0..255. `--output` defaults to `edges.png`.
 
@@ -79,9 +74,9 @@ sobel-edge-detection-fpga/
 - **fpga_top**: Board top level. Synchronizes reset, connects UART RX, the frame parser, the Sobel stream, the result ring, and UART TX
 - **uart_rx**: 8N1 receiver at 3,000,000 baud with a 2-FF synchronizer, 16x oversampling, and a stop-bit check
 - **uart_tx**: 8N1 transmitter at 3,022,500 baud. The fractional NCO keeps phase across bytes
-- **frame_ctrl**: Hunts for `0xA5`, parses the header, checks the size limits, and streams `width * height` pixels
-- **sobel_stream**: Two line buffers, a 3x3 window, `|Gx| + |Gy|`, and a threshold compare. Borders are forced to 0
-- **bit_ring**: 1-bit synchronous block RAM ring that holds one 1280x720 result
+- **frame_ctrl**: Looks for `0xA5' header, parses it, checks the size limits, and streams `width * height` pixels
+- **sobel_stream**: Two line buffers, a 3x3 window, `|Gx| + |Gy|`, and a threshold compare, borders are forced to 0
+- **bit_ring**: 1-bit synchronous block RAM ring that holds at max a 1280x720 result
 
 ## FPGA Implementation (`xc7a100tcsg324-1`)
 
@@ -96,7 +91,6 @@ sobel-edge-detection-fpga/
 | DSP      | 0           | 240       | 0.00          |
 | Slice    | 402         | 15850     | 2.54          |
 
-BRAM use is 30 tiles, from 29 RAMB36 and 2 RAMB18.
 
 ### Timing (100 MHz clk)
 
