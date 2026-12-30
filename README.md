@@ -94,6 +94,7 @@ sobel-edge-detection-fpga/
 | FF       | 726         | 126800    | 0.57          |
 | BRAM     | 30          | 135       | 22.22         |
 | DSP      | 0           | 240       | 0.00          |
+| Slice    | 402         | 15850     | 2.54          |
 
 BRAM use is 30 tiles, from 29 RAMB36 and 2 RAMB18.
 
@@ -102,7 +103,7 @@ BRAM use is 30 tiles, from 29 RAMB36 and 2 RAMB18.
 | Metric            | Setup          | Hold           |
 | ----------------- | -------------- | -------------- |
 | Worst slack       | 0.029 ns (WNS) | 0.045 ns (WHS) |
-| Total slack       | 0 ns (TNS)     |                |
+| Total slack       | 0 ns (TNS)     | 0.000 ns (THS) |
 | Failing endpoints | 0              | 0              |
 | Total endpoints   | 3122           | 3122           |
 
