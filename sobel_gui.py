@@ -225,6 +225,9 @@ class SobelGui:
         self.busy = False
         self.set_controls(True)
         if kind == "error":
+            self.edge_image = None
+            self.edge_photo = None
+            self.edge_label.configure(image="", text="Edges")
             self.status_var.set(f"Error: {payload}")
         else:
             result, width, height, elapsed = payload  # type: ignore[misc]
