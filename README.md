@@ -28,7 +28,7 @@ The FPGA returns `width * height` bytes over 3Mbaud 8N1 UART (RX at 3,000,000 ba
 
 If a header or pixel state sees no byte for 500 ms, the frame is aborted and the parser returns to sync.
 
-Result bits sit in a 8-entry by 1-bit FIFO. TX expands each bit to `0x00` or `0xFF`.
+Result bits sit in an 8-entry by 1-bit FIFO. TX expands each bit to `0x00` or `0xFF`.
 
 ## FPGA demo (Nexys A7-100T, `xc7a100tcsg324-1`)
 
