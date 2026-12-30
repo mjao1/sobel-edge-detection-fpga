@@ -28,7 +28,7 @@ The FPGA returns `width * height` bytes over 3Mbaud 8N1 UART (RX at 3,000,000 ba
 
 If a header or pixel state sees no byte for 500 ms, the frame is aborted and the parser returns to sync.
 
-Result bits sit in a 1-bit ring of 921600 entries. TX expands each bit to `0x00` or `0xFF`.
+Result bits sit in a 8-entry by 1-bit FIFO. TX expands each bit to `0x00` or `0xFF`.
 
 ## FPGA demo (Nexys A7-100T, `xc7a100tcsg324-1`)
 
@@ -62,7 +62,7 @@ Optional flags are `--resize WIDTHxHEIGHT` and `--show`. `--resize` cannot enlar
 
 ```
 sobel-edge-detection-fpga/
-├── rtl/                 # UART, frame parser, Sobel stream, result ring
+├── rtl/                 # UART, frame parser, Sobel stream, result FIFO
 ├── constraints/         # Nexys A7 pin constraints
 ├── sim/                 # Icarus testbenches and the Python golden model
 ├── sobel_host.py        # Host that sends an image and saves the edge map
@@ -71,12 +71,12 @@ sobel-edge-detection-fpga/
 
 ## RTL Implementation
 
-- **fpga_top**: Board top level. Synchronizes reset, connects UART RX, the frame parser, the Sobel stream, the result ring, and UART TX
+- **fpga_top**: Board top level. Synchronizes reset, connects UART RX, the frame parser, the Sobel stream, the result FIFO, and UART TX
 - **uart_rx**: 8N1 receiver at 3,000,000 baud with a 2-FF synchronizer, 16x oversampling, and a stop-bit check
 - **uart_tx**: 8N1 transmitter at 3,022,500 baud. The fractional NCO keeps phase across bytes
 - **frame_ctrl**: Looks for `0xA5' header, parses it, checks the size limits, and streams `width * height` pixels
 - **sobel_stream**: Two line buffers, a 3x3 window, `|Gx| + |Gy|`, and a threshold compare, borders are forced to 0
-- **bit_ring**: 1-bit synchronous block RAM ring that holds at max a 1280x720 result
+- **bit_fifo**: 8-entry by 1-bit register FIFO for result bits waiting on UART TX
 
 ## FPGA Implementation (`xc7a100tcsg324-1`)
 
@@ -116,4 +116,4 @@ verilator --lint-only -Wall --top-module fpga_top rtl/*.sv
 python3 sim/run_tests.py
 ```
 
-`sim/run_tests.py` builds the golden edge maps and runs the UART testbench at 3 Mbaud timing. The 1280x720 frame is checked on a fast path that injects bytes without serial gaps. The script also runs the protocol test and the ring wrap test. A passing run prints `ALL PASS`.
+`sim/run_tests.py` builds the golden edge maps and runs the UART testbench at 3 Mbaud timing. The 1280x720 frame is checked on a fast path that injects a pixel only when the result FIFO is not full. The script also runs the protocol test and the FIFO wrap test. A passing run prints `ALL PASS`.
