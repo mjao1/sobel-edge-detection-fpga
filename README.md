@@ -1,10 +1,9 @@
 # Sobel Edge Detection FPGA
 A convolution-based Sobel edge detection system on the Nexys A7 FPGA. A Python host converts an input image to grayscale and streams it over UART. The FPGA runs a 3x3 Sobel filter with two line buffers and returns a binary edge map over the same UART link. Threshold is sent in the frame header.
 <p align = "center">
-  <img src="https://github.com/user-attachments/assets/996b5f9b-7dea-4d06-9649-db518f84a09c">
-  <img src="https://github.com/user-attachments/assets/eb4df749-3f88-41db-a133-1d473dd258ef" width="49%"/> <img src="https://github.com/user-attachments/assets/365c8a94-5303-476b-af10-55445f00e54d" width="50%"/> 
-  <img src="https://github.com/user-attachments/assets/eb916cda-808f-4586-93e6-233fbb385ddb" width="49%"/> <img src="https://github.com/user-attachments/assets/a85007ea-1d78-4fa7-bb0d-466dbc1af1d0" width="50%"/>
-  <img src="https://github.com/user-attachments/assets/5d11b978-2d57-4616-afa0-b9657485fbc7" width="49%"/> <img src="https://github.com/user-attachments/assets/35e44b44-8a9d-427d-a948-93c538a196d8" width="50%"/>
+  <img src="https://github.com/user-attachments/assets/eb4df749-3f88-41db-a133-1d473dd258ef" width="49%"/> <img src="https://github.com/user-attachments/assets/365c8a94-5303-476b-af10-55445f00e54d" width="50%"/>
+  <img src="https://github.com/user-attachments/assets/a85007ea-1d78-4fa7-bb0d-466dbc1af1d0" width="50%"/> <img src="https://github.com/user-attachments/assets/eb916cda-808f-4586-93e6-233fbb385ddb" width="49%"/>
+  <img src="https://github.com/user-attachments/assets/35e44b44-8a9d-427d-a948-93c538a196d8" width="50%"/> <img src="https://github.com/user-attachments/assets/5d11b978-2d57-4616-afa0-b9657485fbc7" width="49%"/>
 
 ## UART frame
 The host sends a 6-byte header, then `width * height` grayscale pixels, row-major:
@@ -18,17 +17,21 @@ The host sends a 6-byte header, then `width * height` grayscale pixels, row-majo
 
 The FPGA replies with exactly `width * height` bytes. Each byte is `0x00` or `0xFF`. Border pixels are `0x00`. An interior pixel is an edge when `|Gx| + |Gy|` is greater than the threshold.
 
-Max width is 1024. Height is 1 to 65535. UART is 8N1 at 3 Mbaud on the Nexys A7 USB-UART, from the 100 MHz board clock. An integer divider of 33 would run at 3,030,303 baud (+1.01%). The RTL uses a fractional NCO instead, so the average baud error is 0. RX uses a 2-FF synchronizer, 16x oversampling, and a stop-bit check.
+Max size is 1280x720. A header with width 0, height 0, width above 1280, or height above 720 is dropped. The FPGA sends nothing for that header and returns to sync hunt. The two Sobel line buffers are 1280 pixels deep. Result bits are stored in a 1-bit ring of 921600 entries, one full frame. Each bit is expanded to `0x00` or `0xFF` on the way to UART TX. The ring uses synchronous block RAM and is expected to take about 26 RAMB36.
+
+UART is 8N1 at 3 Mbaud on the Nexys A7 USB-UART, from the 100 MHz board clock. RX uses a fractional NCO at 3,000,000 baud, so its average baud error is 0. TX uses a fractional NCO at 3,022,500 baud, +0.75% over RX, so the FPGA drains the result ring faster than pixels arrive. That TX offset is inside normal UART tolerance. RX uses a 2-FF synchronizer, 16x oversampling, and a stop-bit check.
+
+A bad stop bit during the pixel payload still counts as one pixel, using the sampled data, so the frame stays aligned. The parser does not hunt for `0xA5` in the middle of a frame. If a header or pixel state sees no received byte for 5 ms, it returns to sync hunt. Bytes that arrive after the last pixel and before the edge map finishes are held and used as the start of the next header.
 
 ## Host
 ```bash
 pip install -r requirements.txt
-python image_to_mem.py --port /dev/ttyUSB1 --input image.png --threshold 128 --output edges.png
+python sobel_host.py --port /dev/ttyUSB1 --input image.png --threshold 128 --output edges.png
 ```
-Optional flags: `--resize WIDTHxHEIGHT`, `--baud`, `--show`. Width above 1024 is rejected unless `--resize` brings it down.
+The host always uses 3,000,000 baud to match the RTL. If the image is wider than 1280 or taller than 720, the host downscales it to fit inside 1280x720 and keeps the aspect ratio. It never upscales. The header carries the size that is actually sent. Optional flags: `--resize WIDTHxHEIGHT`, `--show`. `--resize` is applied first, then the 1280x720 fit. The script keeps transmitted bytes from running more than 1000 ahead of received result bytes.
 
 ## Simulation
 ```bash
 python3 sim/run_tests.py
 ```
-This builds the golden maps and runs the UART testbench at 3 Mbaud timing.
+This builds the golden maps and runs the UART testbench at 3 Mbaud timing. The 1280x720 frame is checked on a fast path that injects bytes without serial gaps.

@@ -26,6 +26,8 @@ jobs:
         run: python3 -c "from sim.sobel_golden import sobel_edge_map; img=bytes([0]*17*9); out=sobel_edge_map(img,17,9,40); assert len(out)==17*9; assert out==bytes(17*9)"
 
       - name: uart sobel frames
+        shell: bash
         run: |
+          set -o pipefail
           python3 sim/run_tests.py | tee test_output.log
-          ! grep -v 'Mismatches: 0' test_output.log | grep -q 'FAIL\|ERROR\|MISMATCH\|Mismatches: [1-9]'
+          grep -q 'ALL PASS' test_output.log

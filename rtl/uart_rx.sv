@@ -31,8 +31,8 @@ module uart_rx #(
     logic [3:0] os_cnt_q;
     logic [2:0] bit_idx_q;
     logic [7:0] data_q;
-    logic rx_meta_q;
-    logic rx_sync_q;
+    (* ASYNC_REG = "TRUE" *) logic rx_meta_q;
+    (* ASYNC_REG = "TRUE" *) logic rx_sync_q;
     logic rx_prev_q;
 
     state_t state_d;
@@ -147,7 +147,7 @@ module uart_rx #(
             data_q      <= data_d;
             valid_o     <= valid_o_d;
             frame_err_o <= frame_err_o_d;
-            if (valid_o_d) begin
+            if (valid_o_d || frame_err_o_d) begin
                 data_o <= data_d;
             end
         end

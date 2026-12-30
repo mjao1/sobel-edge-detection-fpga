@@ -25,8 +25,9 @@ module tb_fpga_top;
     string img_path;
     string exp_path;
 
-    logic [7:0] img_mem [0:1024*64-1];
-    logic [7:0] exp_mem [0:1024*64-1];
+    logic [7:0] img_mem [0:1280*720-1];
+    logic [7:0] exp_mem [0:1280*720-1];
+    integer reject;
     logic [7:0] rx_byte;
 
     fpga_top #(
@@ -116,6 +117,7 @@ module tb_fpga_top;
         if (!$value$plusargs("THRESH=%d", threshold)) threshold = 40;
         if (!$value$plusargs("IMG=%s", img_path)) img_path = "sim/out/img.mem";
         if (!$value$plusargs("EXP=%s", exp_path)) exp_path = "sim/out/exp.mem";
+        if (!$value$plusargs("REJECT=%d", reject)) reject = 0;
 
         nbytes = width * height;
         mismatches = 0;
@@ -128,6 +130,21 @@ module tb_fpga_top;
         repeat (8) @(posedge clk_i);
         rst_i = 1'b0;
         repeat (20) @(posedge clk_i);
+
+        if (reject != 0) begin
+            uart_send_byte(8'hA5);
+            uart_send_byte(8'h01);
+            uart_send_byte(8'h05);
+            uart_send_byte(8'hD0);
+            uart_send_byte(8'h02);
+            uart_send_byte(8'd40);
+            repeat (20000) @(posedge clk_i);
+            if (uart_tx_o !== 1'b1) begin
+                $display("FAIL: rejected header produced TX activity");
+                $finish(1);
+            end
+            $display("REJECT: bad header produced no TX");
+        end
 
         fork
             begin

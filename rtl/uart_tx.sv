@@ -1,16 +1,17 @@
-// UART TX 8N1: idle high, start bit, 8 data bits LSB first, stop bit.
-// Baud tick is a fractional NCO so 100 MHz / 3 Mbaud is exact on average.
+// UART TX 8N1. NCO phase is kept across bytes so back-to-back frames have no idle gap.
+// Default BAUD is 3_022_500, +0.75% over the 3 Mbaud RX rate.
 
 module uart_tx #(
     parameter int unsigned CLK_HZ = 100_000_000,
-    parameter int unsigned BAUD   = 3_000_000
+    parameter int unsigned BAUD   = 3_022_500
 )(
     input  logic       clk_i,
     input  logic       rst_i,
     input  logic [7:0] data_i,
     input  logic       start_i,
     output logic       tx_o,
-    output logic       busy_o
+    output logic       busy_o,
+    output logic       ready_o
 );
 
     localparam int unsigned ACC_W = $clog2(CLK_HZ + BAUD + 1);
@@ -37,11 +38,14 @@ module uart_tx #(
     logic busy_d;
     logic baud_tick;
     logic [ACC_W-1:0] acc_sum;
+    logic stop_done;
 
     assign acc_sum = acc_q + ACC_W'(BAUD);
     assign baud_tick = (state_q != ST_IDLE) && (acc_sum >= ACC_W'(CLK_HZ));
+    assign stop_done = (state_q == ST_STOP) && baud_tick;
     assign tx_o = tx_q;
     assign busy_o = busy_q;
+    assign ready_o = (state_q == ST_IDLE) || stop_done;
 
     always_comb begin
         state_d = state_q;
@@ -54,12 +58,14 @@ module uart_tx #(
         if (state_q == ST_IDLE) begin
             tx_d = 1'b1;
             busy_d = 1'b0;
-            acc_d = '0;
             if (start_i) begin
                 state_d = ST_START;
                 shifter_d = data_i;
                 tx_d = 1'b0;
                 busy_d = 1'b1;
+                acc_d = '0;
+            end else begin
+                acc_d = '0;
             end
         end else begin
             if (acc_sum >= ACC_W'(CLK_HZ)) begin
@@ -87,9 +93,16 @@ module uart_tx #(
                     end
 
                     ST_STOP: begin
-                        state_d = ST_IDLE;
-                        tx_d = 1'b1;
-                        busy_d = 1'b0;
+                        if (start_i) begin
+                            state_d = ST_START;
+                            shifter_d = data_i;
+                            tx_d = 1'b0;
+                            busy_d = 1'b1;
+                        end else begin
+                            state_d = ST_IDLE;
+                            tx_d = 1'b1;
+                            busy_d = 1'b0;
+                        end
                     end
 
                     default: begin

@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -13,7 +12,7 @@ SIM = ROOT / "sim"
 OUT = SIM / "out"
 sys.path.insert(0, str(SIM))
 
-from sobel_golden import sobel_edge_map  # noqa: E402
+from sobel_golden import pack_header, sobel_edge_map  # noqa: E402
 
 
 def write_mem(path: Path, data: bytes) -> None:
@@ -25,17 +24,33 @@ def make_image(width: int, height: int, seed: int) -> bytes:
     for y in range(height):
         for x in range(width):
             pix[y * width + x] = (x * 17 + y * 31 + seed * 13 + ((x ^ y) * 7)) & 0xFF
-            if 2 <= x < width - 2 and 2 <= y < height - 2 and ((x + y + seed) % 5 == 0):
-                pix[y * width + x] = 255 if ((x * y + seed) & 1) else 0
     return bytes(pix)
 
 
-def run_case(width: int, height: int, threshold: int, seed: int) -> None:
+def make_mixed(width: int, height: int) -> bytes:
+    pix = bytearray(width * height)
+    for y in range(height):
+        for x in range(width):
+            pix[y * width + x] = 20 if x < width // 2 else 200
+    return bytes(pix)
+
+
+def make_threshold_equal() -> tuple[bytes, int, int, int]:
+    # Interior mag equals 40, so mag > threshold is false and the pixel stays 0.
+    width, height, threshold = 5, 5, 40
+    pix = bytearray([10] * (width * height))
+    # Center window: left column 10, right column 20. |Gx|=40, |Gy|=0, mag=40.
+    for y in range(height):
+        pix[y * width + 3] = 20
+        pix[y * width + 4] = 20
+    return bytes(pix), width, height, threshold
+
+
+def run_case(width: int, height: int, threshold: int, img: bytes, tag: str, reject: int = 0) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    img = make_image(width, height, seed)
     exp = sobel_edge_map(img, width, height, threshold)
-    img_path = OUT / f"img_{width}x{height}_t{threshold}.mem"
-    exp_path = OUT / f"exp_{width}x{height}_t{threshold}.mem"
+    img_path = OUT / f"img_{tag}.mem"
+    exp_path = OUT / f"exp_{tag}.mem"
     write_mem(img_path, img)
     write_mem(exp_path, exp)
 
@@ -47,36 +62,76 @@ def run_case(width: int, height: int, threshold: int, seed: int) -> None:
         f"+THRESH={threshold}",
         f"+IMG={img_path}",
         f"+EXP={exp_path}",
+        f"+REJECT={reject}",
     ]
     print(" ".join(cmd), flush=True)
     proc = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
     if proc.returncode != 0 or "Mismatches: 0" not in proc.stdout or "FAIL" in proc.stdout:
-        raise SystemExit(f"case {width}x{height} thresh={threshold} failed")
-    print(f"PASS {width}x{height} thresh={threshold} bytes={width * height}", flush=True)
+        raise SystemExit(f"case {tag} failed")
+    print(f"PASS {tag} bytes={width * height}", flush=True)
+
+
+def compile_tb(tb: Path, out: Path) -> None:
+    rtl = sorted((ROOT / "rtl").glob("*.sv"))
+    cmd = ["iverilog", "-g2012", "-o", str(out), str(tb), *[str(p) for p in rtl]]
+    print(" ".join(cmd), flush=True)
+    proc = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
+    sys.stdout.write(proc.stdout)
+    sys.stderr.write(proc.stderr)
+    if proc.returncode != 0:
+        raise SystemExit(f"compile failed for {tb.name}")
+
+
+def full_frame_image() -> bytes:
+    width, height = 1280, 720
+    pix = bytearray(width * height)
+    for i in range(width * height):
+        pix[i] = (i * 17 + (i // width) * 31) & 0xFF
+    return bytes(pix)
+
+
+def run_full_frame() -> None:
+    img = full_frame_image()
+    exp = sobel_edge_map(img, 1280, 720, 40)
+    write_mem(OUT / "exp_1280x720.mem", exp)
+    vvp = OUT / "tb_full_frame.vvp"
+    compile_tb(SIM / "tb_full_frame.sv", vvp)
+    proc = subprocess.run(["vvp", str(vvp)], cwd=ROOT, text=True, capture_output=True)
+    sys.stdout.write(proc.stdout)
+    sys.stderr.write(proc.stderr)
+    if proc.returncode != 0 or "Mismatches: 0" not in proc.stdout or "PASS: full frame" not in proc.stdout:
+        raise SystemExit("full frame failed")
 
 
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
-    rtl = sorted((ROOT / "rtl").glob("*.sv"))
-    compile_cmd = [
-        "iverilog",
-        "-g2012",
-        "-o",
-        str(OUT / "tb_fpga_top.vvp"),
-        str(SIM / "tb_fpga_top.sv"),
-        *[str(p) for p in rtl],
-    ]
-    print(" ".join(compile_cmd), flush=True)
-    subprocess.run(compile_cmd, cwd=ROOT, check=True)
+    hdr = pack_header(17, 9, 40)
+    if hdr != bytes([0xA5, 17, 0, 9, 0, 40]):
+        raise SystemExit("pack_header mismatch")
 
-    # Non-square, non-default threshold.
-    run_case(17, 9, 40, seed=1)
-    # Max width, short height.
-    run_case(1024, 4, 80, seed=2)
-    # Small square with default-ish threshold.
-    run_case(8, 8, 128, seed=3)
+    compile_tb(SIM / "tb_fpga_top.sv", OUT / "tb_fpga_top.vvp")
+
+    run_case(17, 9, 40, make_mixed(17, 9), "17x9_mixed_t40")
+    run_case(1024, 4, 80, make_image(1024, 4, 2), "1024x4_t80")
+    run_case(8, 8, 128, make_image(8, 8, 3), "8x8_reject_then_valid", reject=1)
+    run_case(1280, 4, 80, make_image(1280, 4, 9), "1280x4_t80")
+    run_case(8, 720, 50, make_image(8, 720, 10), "8x720_t50")
+    run_case(1, 1, 10, make_image(1, 1, 4), "1x1_t10")
+    run_case(2, 2, 10, make_image(2, 2, 5), "2x2_t10")
+    run_case(1, 4, 10, make_image(1, 4, 6), "1x4_t10")
+    run_case(4, 1, 10, make_image(4, 1, 7), "4x1_t10")
+    run_case(4, 300, 60, make_image(4, 300, 8), "4x300_t60")
+    eq_img, eq_w, eq_h, eq_t = make_threshold_equal()
+    eq = sobel_edge_map(eq_img, eq_w, eq_h, eq_t)
+    if eq[2 * eq_w + 2] != 0x00:
+        raise SystemExit("threshold equality golden is not 0")
+    if sobel_edge_map(eq_img, eq_w, eq_h, eq_t - 1)[2 * eq_w + 2] != 0xFF:
+        raise SystemExit("threshold equality golden does not flip below mag")
+    run_case(eq_w, eq_h, eq_t, eq_img, "5x5_thresh_eq")
+
+    run_full_frame()
     print("ALL PASS", flush=True)
     return 0
 
