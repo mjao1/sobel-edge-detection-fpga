@@ -60,7 +60,7 @@ module sobel_stream #(
     logic [11:0] mag_q;
 
     logic result_valid_q;
-    logic [7:0] result_data_q;
+    logic result_bit_q;
     logic [15:0] result_x_q;
     logic [15:0] result_y_q;
 
@@ -75,7 +75,7 @@ module sobel_stream #(
     logic [7:0] pixel_d;
     logic frame_active_d;
     logic result_valid_d;
-    logic [7:0] result_data_d;
+    logic result_bit_d;
     logic [15:0] result_x_d;
     logic [15:0] result_y_d;
     logic [15:0] out_x_d;
@@ -93,7 +93,7 @@ module sobel_stream #(
     logic window_valid;
     logic [15:0] center_x;
     logic [15:0] center_y;
-    logic [7:0] edge_pix;
+    logic edge_bit;
     logic lb_we;
 
     assign pixel_total = {16'd0, width_q} * {16'd0, height_q};
@@ -104,7 +104,7 @@ module sobel_stream #(
     assign center_x = 16'(x_q) - 16'd1;
     assign center_y = y_q - 16'd1;
     assign window_valid = (x_q >= ADDR_W'(2)) && (y_q >= 16'd2);
-    assign edge_pix = (mag_q > {4'd0, threshold_q}) ? 8'hFF : 8'h00;
+    assign edge_bit = (mag_q > {4'd0, threshold_q});
 
     assign out_is_border = (out_x_q == 16'd0) || (out_y_q == 16'd0)
                         || (out_x_q == width_q - 16'd1) || (out_y_q == height_q - 16'd1);
@@ -121,7 +121,7 @@ module sobel_stream #(
         pixel_d = pixel_q;
         frame_active_d = frame_active_q;
         result_valid_d = result_valid_q;
-        result_data_d = result_data_q;
+        result_bit_d = result_bit_q;
         result_x_d = result_x_q;
         result_y_d = result_y_q;
         out_x_d = out_x_q;
@@ -177,7 +177,7 @@ module sobel_stream #(
 
             if (out_can_emit) begin
                 out_valid = 1'b1;
-                out_bit = !out_is_border && (result_data_q != 8'h00);
+                out_bit = !out_is_border && result_bit_q;
             end
 
             if (out_valid && !out_ready_i) begin
@@ -210,7 +210,7 @@ module sobel_stream #(
                     overflow_d = 1'b1;
                 end else begin
                     result_valid_d = 1'b1;
-                    result_data_d = edge_pix;
+                    result_bit_d = edge_bit;
                     result_x_d = center_x;
                     result_y_d = center_y;
                 end
@@ -255,7 +255,7 @@ module sobel_stream #(
             abs_gy_q       <= 12'd0;
             mag_q          <= 12'd0;
             result_valid_q <= 1'b0;
-            result_data_q  <= 8'd0;
+            result_bit_q   <= 1'b0;
             result_x_q     <= 16'd0;
             result_y_q     <= 16'd0;
             out_x_q        <= 16'd0;
@@ -270,7 +270,7 @@ module sobel_stream #(
             pixel_q        <= pixel_d;
             frame_active_q <= frame_active_d;
             result_valid_q <= result_valid_d;
-            result_data_q  <= result_data_d;
+            result_bit_q   <= result_bit_d;
             result_x_q     <= result_x_d;
             result_y_q     <= result_y_d;
             out_x_q        <= out_x_d;
