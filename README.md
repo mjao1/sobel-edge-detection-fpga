@@ -92,7 +92,7 @@ sobel-edge-detection-fpga/
 | LUT      | 1069        | 63400     | 1.69          |
 | LUTRAM   | 0           | 19000     | 0.00          |
 | FF       | 726         | 126800    | 0.57          |
-| BRAM     | 30          | 135       |               |
+| BRAM     | 30          | 135       | 22.22         |
 | DSP      | 0           | 240       | 0.00          |
 
 BRAM use is 30 tiles, from 29 RAMB36 and 2 RAMB18.
