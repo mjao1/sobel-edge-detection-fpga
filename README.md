@@ -56,7 +56,7 @@ Run `python sobel_host.py`, send an image over the board USB-UART bridge, and sa
 
 If the image is wider than 1280 or taller than 720, the host downscales it to fit inside 1280x720 and keeps the aspect ratio.
 
-Choose the serial port, open an image, set the threshold, and press **Run**. While the frame is running, the edge panel shows each complete row as it arrives. **Save edges** writes the returned edge map.
+Choose the serial port, open an image, set the threshold, and press **Run**. The threshold is 0–255 and defaults to 128. While the frame is running, the edge panel shows each complete row as it arrives. **Save edges** writes the returned edge map.
 
 ## Project Structure
 
