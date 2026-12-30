@@ -27,14 +27,12 @@ module uart_tx #(
     logic [2:0] bit_idx_q;
     logic [7:0] shifter_q;
     logic tx_q;
-    logic busy_q;
 
     state_t state_d;
     logic [ACC_W-1:0] acc_d;
     logic [2:0] bit_idx_d;
     logic [7:0] shifter_d;
     logic tx_d;
-    logic busy_d;
     logic baud_tick;
     logic [ACC_W-1:0] acc_sum;
     logic stop_done;
@@ -51,16 +49,13 @@ module uart_tx #(
         bit_idx_d = bit_idx_q;
         shifter_d = shifter_q;
         tx_d = tx_q;
-        busy_d = busy_q;
 
         if (state_q == ST_IDLE) begin
             tx_d = 1'b1;
-            busy_d = 1'b0;
             if (start_i) begin
                 state_d = ST_START;
                 shifter_d = data_i;
                 tx_d = 1'b0;
-                busy_d = 1'b1;
                 acc_d = '0;
             end else begin
                 acc_d = '0;
@@ -95,18 +90,15 @@ module uart_tx #(
                             state_d = ST_START;
                             shifter_d = data_i;
                             tx_d = 1'b0;
-                            busy_d = 1'b1;
                         end else begin
                             state_d = ST_IDLE;
                             tx_d = 1'b1;
-                            busy_d = 1'b0;
                         end
                     end
 
                     default: begin
                         state_d = ST_IDLE;
                         tx_d = 1'b1;
-                        busy_d = 1'b0;
                     end
                 endcase
             end
@@ -120,14 +112,12 @@ module uart_tx #(
             bit_idx_q <= 3'd0;
             shifter_q <= 8'd0;
             tx_q      <= 1'b1;
-            busy_q    <= 1'b0;
         end else begin
             state_q   <= state_d;
             acc_q     <= acc_d;
             bit_idx_q <= bit_idx_d;
             shifter_q <= shifter_d;
             tx_q      <= tx_d;
-            busy_q    <= busy_d;
         end
     end
 
