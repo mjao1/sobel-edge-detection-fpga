@@ -3,7 +3,7 @@
 module tb_proto;
 
     localparam real BIT_NS = 1000.0 / 3.0;
-    localparam int IDLE_MS = 1;
+    localparam int IDLE_CYCLES = 12000;
 
     logic clk_i;
     logic rst_i;
@@ -16,8 +16,7 @@ module tb_proto;
     logic [7:0] gold [0:63];
 
     fpga_top #(
-        .IDLE_MS(IDLE_MS),
-        .IDLE_CYCLES(12000)
+        .IDLE_CYCLES(IDLE_CYCLES)
     ) dut (
         .clk_i(clk_i),
         .rst_i(rst_i),
@@ -173,14 +172,19 @@ module tb_proto;
         run_frame(8, 8, 40, 0);
 
         send_header(8, 8, 40);
-        for (gi = 0; gi < 40; gi = gi + 1) begin
+        force dut.tx_ready = 1'b0;
+        for (gi = 0; gi < 48; gi = gi + 1) begin
             send_byte((gi % 8) < 4 ? 8'd20 : 8'd200, 0);
         end
+        wait (dut.ring_count >= 40);
+        release dut.tx_ready;
         wait (uart_tx_o === 1'b0);
+        wait (dut.frame_abort === 1'b1);
+        if (uart_tx_o !== 1'b0) begin
+            $display("FAIL: abort did not land mid TX byte");
+            $finish(1);
+        end
         @(posedge clk_i);
-        force dut.frame_abort = 1'b1;
-        @(posedge clk_i);
-        release dut.frame_abort;
         repeat (2) @(posedge clk_i);
         if (uart_tx_o !== 1'b1) begin
             $display("FAIL: TX not idle after abort");
