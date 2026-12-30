@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Check host CLI output and progressive result delivery."""
+"""Check host loopback transfer and progressive result delivery."""
 
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import tempfile
 import threading
@@ -171,12 +170,12 @@ def check_progress_callback() -> None:
     print(f"PROGRESS counts={seen}", flush=True)
 
 
-def check_cli_loopback() -> None:
+def check_loopback() -> None:
     width, height, threshold = 8, 6, 40
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "in.png"
-        out = Path(tmp) / "edges.png"
         make_image(src, width, height)
+        img = sobel_host.prepare_image(str(src))
         master, slave = os.openpty()
         port = os.ttyname(slave)
         stop = threading.Event()
@@ -205,38 +204,16 @@ def check_cli_loopback() -> None:
 
         thread = threading.Thread(target=responder, daemon=True)
         thread.start()
-        proc = subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / "sobel_host.py"),
-                "--port",
-                port,
-                "--input",
-                str(src),
-                "--threshold",
-                str(threshold),
-                "--output",
-                str(out),
-            ],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=10,
-        )
-        stop.set()
-        os.close(master)
-        os.close(slave)
-        thread.join(timeout=1)
-        if proc.returncode != 0:
-            raise SystemExit(f"cli failed: {proc.stderr}")
-        expected = f"wrote {out} ({width}x{height})\n"
-        if proc.stdout != expected:
-            raise SystemExit(f"cli stdout changed: {proc.stdout!r}")
-        got = Image.open(out).convert("L").tobytes()
-        pixels = Image.open(src).convert("L").tobytes()
-        if got != sobel_edge_map(pixels, width, height, threshold):
-            raise SystemExit("cli loopback image mismatch")
-        print("CLI stdout unchanged", flush=True)
+        try:
+            got = sobel_host.send_frame(port, img, threshold)
+        finally:
+            stop.set()
+            os.close(master)
+            os.close(slave)
+            thread.join(timeout=1)
+        if got != sobel_edge_map(img.tobytes(), width, height, threshold):
+            raise SystemExit("loopback image mismatch")
+        print("LOOPBACK matched", flush=True)
 
 
 def check_gui_partial() -> None:
@@ -246,7 +223,7 @@ def check_gui_partial() -> None:
 
     import tkinter as tk
 
-    from sobel_gui import SobelGui
+    from sobel_host import SobelGui
 
     width, height, threshold = 16, 12, 40
     with tempfile.TemporaryDirectory() as tmp:
@@ -294,7 +271,7 @@ def check_gui_partial() -> None:
 def main() -> int:
     check_partial_image()
     check_progress_callback()
-    check_cli_loopback()
+    check_loopback()
     check_gui_partial()
     print("PASS progress", flush=True)
     return 0

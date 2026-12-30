@@ -32,7 +32,7 @@ Result bits sit in an 8-entry by 1-bit FIFO. TX expands each bit to `0x00` or `0
 
 ## FPGA demo (Nexys A7-100T, `xc7a100tcsg324-1`)
 
-Send an image over the board USB-UART bridge and save the edge map from `sobel_host.py`.
+Run `python sobel_host.py`, send an image over the board USB-UART bridge, and save the edge map.
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/eb4df749-3f88-41db-a133-1d473dd258ef" width="49%" alt="Highway input"/> <img src="https://github.com/user-attachments/assets/365c8a94-5303-476b-af10-55445f00e54d" width="50%" alt="Highway edges"/>
@@ -48,21 +48,13 @@ Send an image over the board USB-UART bridge and save the edge map from `sobel_h
 
 1. Program the FPGA with the Sobel bitstream
 2. Install requirements with `pip install -r requirements.txt`
-3. From the repo root, run the host on the FPGA serial port:
+3. From the repo root, run the host:
 
    ```bash
-   python sobel_host.py --port /dev/ttyUSB1 --input image.png --threshold 128 --output edges.png
+   python sobel_host.py
    ```
 
 If the image is wider than 1280 or taller than 720, the host downscales it to fit inside 1280x720 and keeps the aspect ratio.
-
-Optional flags are `--resize WIDTHxHEIGHT` and `--show`. `--resize` cannot enlarge the source image. The host then fits the result inside 1280x720. `--threshold` defaults to 128 and must be in 0..255. `--output` defaults to `edges.png`.
-
-The same host is also available as a desktop window:
-
-```bash
-python sobel_gui.py
-```
 
 Choose the serial port, open an image, set the threshold, and press **Run**. While the frame is running, the edge panel shows each complete row as it arrives. **Save edges** writes the returned edge map.
 
@@ -73,8 +65,7 @@ sobel-edge-detection-fpga/
 ├── rtl/                 # UART, frame parser, Sobel stream, result FIFO
 ├── constraints/         # Nexys A7 pin constraints
 ├── sim/                 # Icarus testbenches and the Python golden model
-├── sobel_host.py        # Host that sends an image and saves the edge map
-├── sobel_gui.py         # Desktop window for the same host
+├── sobel_host.py        # Desktop window that sends an image and shows the edge map
 └── requirements.txt     # pyserial and Pillow
 ```
 
