@@ -25,7 +25,6 @@ MAX_WIDTH = 1280
 MAX_HEIGHT = 720
 BAUD = 3_000_000
 SYNC_BYTE = 0xA5
-PACE_AHEAD = 1000
 
 
 def parse_resize(text: str) -> tuple[int, int]:
@@ -40,20 +39,25 @@ def parse_resize(text: str) -> tuple[int, int]:
 
 
 def fit_size(width: int, height: int) -> tuple[int, int]:
-    scale = min(MAX_WIDTH / width, MAX_HEIGHT / height, 1.0)
-    new_w = max(1, int(width * scale))
-    new_h = max(1, int(height * scale))
-    if new_w > MAX_WIDTH:
+    if width <= MAX_WIDTH and height <= MAX_HEIGHT:
+        return width, height
+    if width * MAX_HEIGHT >= height * MAX_WIDTH:
         new_w = MAX_WIDTH
-    if new_h > MAX_HEIGHT:
+        new_h = max(1, (height * MAX_WIDTH) // width)
+    else:
         new_h = MAX_HEIGHT
+        new_w = max(1, (width * MAX_HEIGHT) // height)
     return new_w, new_h
 
 
 def load_gray(path: str, resize: tuple[int, int] | None) -> Image.Image:
     img = Image.open(path).convert("L")
+    src_w, src_h = img.width, img.height
     if resize is not None:
-        img = img.resize(resize)
+        req_w, req_h = resize
+        if req_w > src_w or req_h > src_h:
+            raise ValueError("--resize cannot upscale beyond the source image")
+        img = img.resize((req_w, req_h))
     if img.width < 1 or img.height < 1:
         raise ValueError("image dimensions must be positive")
     fit_w, fit_h = fit_size(img.width, img.height)
@@ -89,7 +93,8 @@ def exchange(port: str, payload: bytes, result_len: int, timeout_s: float) -> by
                         raise TimeoutError(
                             f"timed out after {timeout_s:.2f}s with {got}/{result_len} bytes"
                         )
-                    chunk = ser.read(result_len - got)
+                    waiting = ser.in_waiting
+                    chunk = ser.read(waiting if waiting else 1)
                     if chunk:
                         with lock:
                             result.extend(chunk)
@@ -98,23 +103,7 @@ def exchange(port: str, payload: bytes, result_len: int, timeout_s: float) -> by
 
         thread = threading.Thread(target=reader, daemon=True)
         thread.start()
-
-        sent = 0
-        deadline = time.time() + timeout_s
-        while sent < len(payload):
-            if error:
-                raise error[0]
-            if time.time() > deadline:
-                raise TimeoutError("timed out while sending")
-            with lock:
-                received = len(result)
-            if sent - received >= PACE_AHEAD:
-                time.sleep(0.0005)
-                continue
-            room = PACE_AHEAD - (sent - received)
-            chunk = payload[sent : sent + room]
-            ser.write(chunk)
-            sent += len(chunk)
+        ser.write(payload)
         ser.flush()
 
         thread.join(timeout_s + 1.0)
@@ -136,7 +125,7 @@ def main() -> int:
     parser.add_argument(
         "--resize",
         type=parse_resize,
-        help="optional WIDTHxHEIGHT resize before the 1280x720 fit",
+        help="optional WIDTHxHEIGHT resize; cannot upscale, then fit inside 1280x720",
     )
     parser.add_argument("--show", action="store_true", help="show the result image")
     args = parser.parse_args()
