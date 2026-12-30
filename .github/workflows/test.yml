@@ -1,0 +1,31 @@
+name: RTL Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: install iverilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+
+      - name: setup python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: golden model
+        run: python3 -c "from sim.sobel_golden import sobel_edge_map; img=bytes([0]*17*9); out=sobel_edge_map(img,17,9,40); assert len(out)==17*9; assert out==bytes(17*9)"
+
+      - name: uart sobel frames
+        run: |
+          python3 sim/run_tests.py | tee test_output.log
+          ! grep -v 'Mismatches: 0' test_output.log | grep -q 'FAIL\|ERROR\|MISMATCH\|Mismatches: [1-9]'
