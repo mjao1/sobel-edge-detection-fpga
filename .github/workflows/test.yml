@@ -28,6 +28,9 @@ jobs:
       - name: golden model
         run: python3 -c "from sim.sobel_golden import sobel_edge_map; img=bytes([0]*17*9); out=sobel_edge_map(img,17,9,40); assert len(out)==17*9; assert out==bytes(17*9)"
 
+      - name: compile host scripts
+        run: python -m py_compile sobel_host.py sobel_gui.py
+
       - name: uart sobel frames
         shell: bash
         run: |
