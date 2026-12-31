@@ -141,7 +141,7 @@ def check_partial_image() -> None:
 
 
 def expected_header(width: int, height: int, threshold: int) -> bytes:
-    return bytes([0xA5]) + struct.pack("<HHB", width, height, threshold)
+    return struct.pack("<BHHB", 0xA5, width, height, threshold)
 
 
 def check_progress_callback() -> None:
@@ -240,6 +240,76 @@ def check_loopback() -> None:
         print("LOOPBACK matched", flush=True)
 
 
+def check_header_high_bytes() -> None:
+    width, height, threshold = 300, 260, 40
+    want_header = expected_header(width, height, threshold)
+    if want_header[2] == 0 or want_header[4] == 0:
+        raise SystemExit("high-byte header case did not set both u16 high bytes")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "in.png"
+        img = make_image(path, width, height)
+        ports: list[PacedSerial] = []
+
+        def factory(port: str, baudrate: int, timeout: float) -> PacedSerial:
+            serial_port = PacedSerial(port, baudrate, timeout, row_delay_s=0.0)
+            ports.append(serial_port)
+            return serial_port
+
+        original = sobel_host.serial.Serial
+        sobel_host.serial.Serial = factory  # type: ignore[misc, assignment]
+        try:
+            sobel_host.send_frame("fake", img, threshold)
+        finally:
+            sobel_host.serial.Serial = original  # type: ignore[misc]
+
+    if len(ports) != 1:
+        raise SystemExit(f"expected one fake serial, got {len(ports)}")
+    got_header = bytes(ports[0].written[:6])
+    if got_header != want_header:
+        raise SystemExit(f"paced header mismatch: got {got_header.hex()} want {want_header.hex()}")
+
+    master, slave = os.openpty()
+    port = os.ttyname(slave)
+    stop = threading.Event()
+    buf = bytearray()
+
+    def responder() -> None:
+        result = b""
+        sent = 0
+        try:
+            while not stop.is_set():
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    return
+                if not chunk:
+                    return
+                buf.extend(chunk)
+                if not result and len(buf) >= 6 + width * height:
+                    pixels = bytes(buf[6 : 6 + width * height])
+                    result = sobel_edge_map(pixels, width, height, threshold)
+                if result and sent < len(result):
+                    n = os.write(master, result[sent:])
+                    sent += n
+        except OSError:
+            return
+
+    thread = threading.Thread(target=responder, daemon=True)
+    thread.start()
+    try:
+        sobel_host.send_frame(port, img, threshold)
+    finally:
+        stop.set()
+        os.close(master)
+        os.close(slave)
+        thread.join(timeout=1)
+    got_header = bytes(buf[:6])
+    if got_header != want_header:
+        raise SystemExit(f"loopback header mismatch: got {got_header.hex()} want {want_header.hex()}")
+    print(f"HEADER high bytes {got_header.hex()}", flush=True)
+
+
 def check_gui_partial() -> None:
     if not os.environ.get("DISPLAY"):
         print("GUI partial skipped: no display", flush=True)
@@ -296,6 +366,7 @@ def main() -> int:
     check_partial_image()
     check_progress_callback()
     check_loopback()
+    check_header_high_bytes()
     check_gui_partial()
     print("PASS progress", flush=True)
     return 0
