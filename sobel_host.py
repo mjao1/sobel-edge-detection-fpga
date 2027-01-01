@@ -40,6 +40,7 @@ BAUD = 3_000_000
 SYNC_BYTE = 0xA5
 PREVIEW_W = 420
 PREVIEW_H = 320
+PANE_PAD_X = 4
 
 
 def fit_size(width: int, height: int) -> tuple[int, int]:
@@ -169,19 +170,34 @@ def list_serial_ports() -> list[str]:
     return [port.device for port in list_ports.comports()]
 
 
-def fit_preview(img: Image.Image, max_w: int, max_h: int) -> Image.Image:
-    scale = min(max_w / img.width, max_h / img.height, 1.0)
-    size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
-    if size == (img.width, img.height):
-        return img
-    return img.resize(size)
+def pane_size_for(img: Image.Image | None) -> tuple[int, int]:
+    if img is None:
+        return PREVIEW_W, PREVIEW_H
+    if img.width < 1 or img.height < 1:
+        return 1, 1
+    scale = min(PREVIEW_W / img.width, PREVIEW_H / img.height, 1.0)
+    return max(1, int(img.width * scale)), max(1, int(img.height * scale))
+
+
+def pane_image(img: Image.Image, size: tuple[int, int]) -> Image.Image:
+    pane_w, pane_h = size
+    gray = img if img.mode == "L" else img.convert("L")
+    if gray.size != size:
+        scale = min(pane_w / gray.width, pane_h / gray.height, 1.0)
+        fit = (max(1, int(gray.width * scale)), max(1, int(gray.height * scale)))
+        gray = gray if fit == gray.size else gray.resize(fit)
+    if gray.size == size:
+        return gray
+    canvas = Image.new("L", size, 0)
+    canvas.paste(gray, ((pane_w - gray.width) // 2, (pane_h - gray.height) // 2))
+    return canvas
 
 
 class SobelGui:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Sobel host")
-        self.input_path: str | None = None
+        self.root.resizable(False, False)
         self.source_size: tuple[int, int] | None = None
         self.sent_image: Image.Image | None = None
         self.edge_image: Image.Image | None = None
@@ -193,17 +209,16 @@ class SobelGui:
         self.progress_bytes = b""
         self.progress_size = (0, 0)
         self.progress_rows = -1
+        self.progress_image: Image.Image | None = None
 
         controls = ttk.Frame(root, padding=8)
         controls.pack(fill=tk.X)
-
         ttk.Label(controls, text="Port").pack(side=tk.LEFT)
         self.port_var = tk.StringVar()
         self.port_box = ttk.Combobox(controls, textvariable=self.port_var, width=18, state="readonly")
         self.port_box.pack(side=tk.LEFT, padx=4)
         self.refresh_button = ttk.Button(controls, text="Refresh", command=self.refresh_ports)
         self.refresh_button.pack(side=tk.LEFT)
-
         self.open_button = ttk.Button(controls, text="Open image", command=self.open_image)
         self.open_button.pack(side=tk.LEFT, padx=8)
         ttk.Label(controls, text="Threshold").pack(side=tk.LEFT)
@@ -212,33 +227,49 @@ class SobelGui:
             controls, from_=0, to=255, textvariable=self.threshold_var, width=5
         )
         self.threshold_box.pack(side=tk.LEFT, padx=4)
-
         self.run_button = ttk.Button(controls, text="Run", command=self.run)
         self.run_button.pack(side=tk.LEFT, padx=4)
         self.save_button = ttk.Button(controls, text="Save edges", command=self.save_edges)
         self.save_button.pack(side=tk.LEFT)
 
         views = ttk.Frame(root, padding=8)
-        views.pack(fill=tk.BOTH, expand=True)
-        self.input_label = ttk.Label(views, text="Input", anchor=tk.CENTER)
-        self.input_label.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=4)
-        self.edge_label = ttk.Label(views, text="Edges", anchor=tk.CENTER)
-        self.edge_label.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=4)
+        views.pack()
+        self.input_label = tk.Label(views, bg="black", bd=0, highlightthickness=0)
+        self.input_label.pack(side=tk.LEFT, padx=PANE_PAD_X)
+        self.edge_label = tk.Label(views, bg="black", bd=0, highlightthickness=0)
+        self.edge_label.pack(side=tk.LEFT, padx=PANE_PAD_X)
 
-        self.status_var = tk.StringVar(value="Open an image and choose a serial port.")
-        ttk.Label(root, textvariable=self.status_var, padding=8).pack(fill=tk.X)
+        self.status_var = tk.StringVar(value="")
+        self.status_label = ttk.Label(root, textvariable=self.status_var, padding=8)
 
         self.refresh_ports()
+        self.refresh_previews()
+        self.root.after_idle(self.snap_window)
         self.root.after(100, self.poll_results)
 
     def set_controls(self, enabled: bool) -> None:
         state = tk.NORMAL if enabled else tk.DISABLED
-        self.open_button.configure(state=state)
-        self.refresh_button.configure(state=state)
-        self.threshold_box.configure(state=state)
-        self.run_button.configure(state=state)
-        self.save_button.configure(state=state)
+        for widget in (
+            self.open_button,
+            self.refresh_button,
+            self.threshold_box,
+            self.run_button,
+            self.save_button,
+        ):
+            widget.configure(state=state)
         self.port_box.configure(state="readonly" if enabled else tk.DISABLED)
+
+    def set_status(self, text: str) -> None:
+        self.status_var.set(text)
+        if text:
+            self.status_label.pack(fill=tk.X)
+        else:
+            self.status_label.pack_forget()
+        self.snap_window()
+
+    def snap_window(self) -> None:
+        self.root.update_idletasks()
+        self.root.geometry(f"{self.root.winfo_reqwidth()}x{self.root.winfo_reqheight()}")
 
     def refresh_ports(self) -> None:
         ports = list_serial_ports()
@@ -247,6 +278,19 @@ class SobelGui:
             self.port_var.set(ports[0])
         if not ports:
             self.port_var.set("")
+
+    def refresh_previews(self) -> None:
+        size = pane_size_for(self.sent_image)
+        if self.sent_image is None:
+            blank = Image.new("L", size, 0)
+            self.show_image(self.input_label, blank, "input")
+            self.show_image(self.edge_label, blank, "edge")
+            return
+        self.show_image(self.input_label, self.sent_image, "input")
+        edge = self.progress_image if self.progress_image is not None else self.edge_image
+        self.show_image(
+            self.edge_label, edge if edge is not None else Image.new("L", size, 0), "edge"
+        )
 
     def open_image(self) -> None:
         path = filedialog.askopenfilename(
@@ -260,14 +304,13 @@ class SobelGui:
             self.source_size = (source.width, source.height)
             sent = prepare_image(path)
         except Exception as exc:  # noqa: BLE001
-            self.status_var.set(f"Error: {exc}")
+            self.set_status(f"Error: {exc}")
             return
-        self.input_path = path
         self.sent_image = sent
         self.edge_image = None
-        self.show_image(self.input_label, sent, "input")
-        self.edge_label.configure(image="", text="Edges")
-        self.status_var.set(self.size_text(sent))
+        self.progress_image = None
+        self.refresh_previews()
+        self.set_status(self.size_text(sent))
 
     def size_text(self, sent: Image.Image) -> str:
         text = f"Size sent {sent.width}x{sent.height}"
@@ -275,14 +318,13 @@ class SobelGui:
             text += f" (downscaled from {self.source_size[0]}x{self.source_size[1]})"
         return text
 
-    def show_image(self, label: ttk.Label, img: Image.Image, which: str) -> None:
-        preview = fit_preview(img.convert("L"), PREVIEW_W, PREVIEW_H)
-        photo = ImageTk.PhotoImage(preview)
+    def show_image(self, label: tk.Label, img: Image.Image, which: str) -> None:
+        photo = ImageTk.PhotoImage(pane_image(img, pane_size_for(self.sent_image)))
         if which == "input":
             self.input_photo = photo
         else:
             self.edge_photo = photo
-        label.configure(image=photo, text="")
+        label.configure(image=photo)
 
     def read_threshold(self) -> int:
         text = self.threshold_var.get().strip()
@@ -298,16 +340,16 @@ class SobelGui:
         if self.busy:
             return
         if self.sent_image is None:
-            self.status_var.set("Error: open an image first")
+            self.set_status("Error: open an image first")
             return
         port = self.port_var.get().strip()
         if not port:
-            self.status_var.set("Error: choose a serial port")
+            self.set_status("Error: choose a serial port")
             return
         try:
             threshold = self.read_threshold()
         except ValueError as exc:
-            self.status_var.set(f"Error: {exc}")
+            self.set_status(f"Error: {exc}")
             return
 
         self.busy = True
@@ -316,9 +358,11 @@ class SobelGui:
             self.progress_bytes = b""
             self.progress_size = (self.sent_image.width, self.sent_image.height)
         self.progress_rows = -1
+        self.progress_image = None
         self.show_progress()
-        img = self.sent_image
-        thread = threading.Thread(target=self.worker, args=(port, img, threshold), daemon=True)
+        thread = threading.Thread(
+            target=self.worker, args=(port, self.sent_image, threshold), daemon=True
+        )
         thread.start()
 
     def note_progress(self, data: bytes) -> None:
@@ -335,9 +379,10 @@ class SobelGui:
         if rows == self.progress_rows:
             return
         self.progress_rows = rows
+        self.progress_image = edge
         self.show_image(self.edge_label, edge, "edge")
         assert self.sent_image is not None
-        self.status_var.set(f"{self.size_text(self.sent_image)}  rows {rows}/{height}")
+        self.set_status(f"{self.size_text(self.sent_image)}  rows {rows}/{height}")
 
     def worker(self, port: str, img: Image.Image, threshold: int) -> None:
         started = time.time()
@@ -359,21 +404,22 @@ class SobelGui:
         self.set_controls(True)
         if kind == "error":
             self.edge_image = None
-            self.edge_photo = None
-            self.edge_label.configure(image="", text="Edges")
-            self.status_var.set(f"Error: {payload}")
+            self.progress_image = None
+            self.refresh_previews()
+            self.set_status(f"Error: {payload}")
         else:
             result, width, height, elapsed = payload  # type: ignore[misc]
             edge = Image.frombytes("L", (width, height), result)
             self.edge_image = edge
+            self.progress_image = None
             self.show_image(self.edge_label, edge, "edge")
             assert self.sent_image is not None
-            self.status_var.set(f"{self.size_text(self.sent_image)}  {elapsed:.2f} s")
+            self.set_status(f"{self.size_text(self.sent_image)}  {elapsed:.2f} s")
         self.root.after(100, self.poll_results)
 
     def save_edges(self) -> None:
         if self.edge_image is None:
-            self.status_var.set("Error: run a frame before saving")
+            self.set_status("Error: run a frame before saving")
             return
         path = filedialog.asksaveasfilename(
             title="Save edges",
@@ -388,7 +434,7 @@ class SobelGui:
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Save edges", str(exc))
             return
-        self.status_var.set(self.status_var.get() + f"  saved {path}")
+        self.set_status(self.status_var.get() + f"  saved {path}")
 
 
 def main() -> None:
