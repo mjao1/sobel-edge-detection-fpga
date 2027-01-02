@@ -1,4 +1,4 @@
-// Nexys A7-100T top: UART RX, RGB assemble, grayscale, streaming Sobel, 8-entry result fifo, UART TX.
+// Nexys A7-100T top: UART RX, RGB assemble, grayscale, streaming Sobel, 2-entry result fifo, UART TX.
 
 module fpga_top #(
     parameter int unsigned CLK_HZ     = 100_000_000,
@@ -6,7 +6,7 @@ module fpga_top #(
     parameter int unsigned TX_BAUD    = 6_000_000,
     parameter int unsigned MAX_WIDTH  = 1280,
     parameter int unsigned MAX_HEIGHT = 720,
-    parameter int unsigned FIFO_DEPTH = 8,
+    parameter int unsigned FIFO_DEPTH = 2,
     parameter int unsigned IDLE_MS    = 500,
     parameter int unsigned IDLE_CYCLES = 0
 )(
