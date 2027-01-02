@@ -90,28 +90,28 @@ sobel-edge-detection-fpga/
 
 | Resource | Utilization | Available | Utilization % |
 | -------- | ----------- | --------- | ------------- |
-| LUT      | 911         | 63400     | 1.44          |
+| LUT      | 990         | 63400     | 1.56          |
 | LUTRAM   | 0           | 19000     | 0.00          |
-| FF       | 676         | 126800    | 0.53          |
+| FF       | 698         | 126800    | 0.55          |
 | BRAM     | 1           | 135       | 0.74          |
 | DSP      | 0           | 240       | 0.00          |
-| Slice    | 349         | 15850     | 2.20          |
+| Slice    | 380         | 15850     | 2.40          |
 
 
 ### Timing (100 MHz clk)
 
 | Metric            | Setup          | Hold           |
 | ----------------- | -------------- | -------------- |
-| Worst slack       | 0.388 ns (WNS) | 0.122 ns (WHS) |
+| Worst slack       | 0.536 ns (WNS) | 0.122 ns (WHS) |
 | Total slack       | 0 ns (TNS)     | 0.000 ns (THS) |
 | Failing endpoints | 0              | 0              |
-| Total endpoints   | 1926           | 1926           |
+| Total endpoints   | 2010           | 2010           |
 
 ### Power
 
 | Metric              | Value   |
 | ------------------- | ------- |
-| Total on-chip power | 0.107 W |
+| Total on-chip power | 0.106 W |
 
 ## Simulation
 
