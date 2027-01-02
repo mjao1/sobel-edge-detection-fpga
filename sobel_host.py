@@ -231,15 +231,16 @@ def pane_size_for(img: Image.Image | None) -> tuple[int, int]:
 
 def pane_image(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     pane_w, pane_h = size
-    gray = img if img.mode == "L" else img.convert("L")
-    if gray.size != size:
-        scale = min(pane_w / gray.width, pane_h / gray.height, 1.0)
-        fit = (max(1, int(gray.width * scale)), max(1, int(gray.height * scale)))
-        gray = gray if fit == gray.size else gray.resize(fit)
-    if gray.size == size:
-        return gray
-    canvas = Image.new("L", size, 0)
-    canvas.paste(gray, ((pane_w - gray.width) // 2, (pane_h - gray.height) // 2))
+    shown = img if img.mode in ("L", "RGB") else img.convert("L")
+    if shown.size != size:
+        scale = min(pane_w / shown.width, pane_h / shown.height, 1.0)
+        fit = (max(1, int(shown.width * scale)), max(1, int(shown.height * scale)))
+        shown = shown if fit == shown.size else shown.resize(fit)
+    if shown.size == size:
+        return shown
+    fill = 0 if shown.mode == "L" else (0, 0, 0)
+    canvas = Image.new(shown.mode, size, fill)
+    canvas.paste(shown, ((pane_w - shown.width) // 2, (pane_h - shown.height) // 2))
     return canvas
 
 
