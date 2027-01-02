@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import struct
 import sys
@@ -10,6 +11,11 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+
+try:
+    import termios
+except ImportError:
+    termios = None
 
 from PIL import Image
 
@@ -339,6 +345,43 @@ def check_rgb_prepare() -> None:
     print("RGB prepare matched", flush=True)
 
 
+def check_custom_baud_error() -> None:
+    missing = sobel_host.serial.SerialException(2, "could not open port /dev/missing: [Errno 2] No such file or directory")
+    denied = sobel_host.serial.SerialException(13, "could not open port /dev/ttyUSB0: [Errno 13] Permission denied")
+    if sobel_host.is_custom_baud_failure(missing) or sobel_host.is_custom_baud_failure(denied):
+        raise SystemExit("port missing or permission errors were classified as a baud failure")
+
+    failures: list[BaseException] = []
+    if termios is not None:
+        failures.append(termios.error(errno.EINVAL, "Invalid argument"))
+    wrapped = sobel_host.serial.SerialException("Could not configure port: (22, 'Invalid argument')")
+    wrapped.__cause__ = OSError(errno.EINVAL, "Invalid argument")
+    failures.append(wrapped)
+    failures.append(ValueError("Failed to set custom baud rate (6000000): [Errno 22] Invalid argument"))
+    for exc in failures:
+        if not sobel_host.is_custom_baud_failure(exc):
+            raise SystemExit(f"custom baud failure was not classified: {exc!r}")
+
+    class BoomSerial:
+        def __init__(self, port: str, baudrate: int, timeout: float) -> None:
+            del port, baudrate, timeout
+            raise ValueError("Failed to set custom baud rate (6000000): [Errno 22] Invalid argument")
+
+    original = sobel_host.serial.Serial
+    sobel_host.serial.Serial = BoomSerial  # type: ignore[misc, assignment]
+    try:
+        sobel_host.open_serial("fake")
+    except RuntimeError as exc:
+        message = str(exc)
+    else:
+        raise SystemExit("open_serial did not raise the baud setup error")
+    finally:
+        sobel_host.serial.Serial = original  # type: ignore[misc]
+    if "can't set 6,000,000 baud" not in message or "pyserial/pyserial" not in message:
+        raise SystemExit(f"baud setup message mismatch: {message}")
+    print("BAUD setup error matched", flush=True)
+
+
 def check_gui_partial() -> None:
     if not os.environ.get("DISPLAY"):
         print("GUI partial skipped: no display", flush=True)
@@ -393,6 +436,7 @@ def check_gui_partial() -> None:
 
 def main() -> int:
     check_partial_image()
+    check_custom_baud_error()
     check_rgb_prepare()
     check_progress_callback()
     check_loopback()

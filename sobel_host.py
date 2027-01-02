@@ -8,6 +8,7 @@ The script never upscales. The FPGA converts RGB to grayscale.
 
 from __future__ import annotations
 
+import errno
 import queue
 import sys
 import threading
@@ -113,6 +114,55 @@ def send_frame(
     return exchange(port, payload, img.width * img.height, timeout_s, progress)
 
 
+BAUD_SETUP_ERROR = (
+    "pyserial can't set 6,000,000 baud. "
+    "Install pyserial from git with "
+    "`pip install git+https://github.com/pyserial/pyserial` "
+    "until a release includes the fix from pyserial PR #808."
+)
+
+
+def _errno_of(exc: BaseException) -> int | None:
+    value = getattr(exc, "errno", None)
+    if isinstance(value, int):
+        return value
+    if exc.args and isinstance(exc.args[0], int):
+        return exc.args[0]
+    return None
+
+
+def is_custom_baud_failure(exc: BaseException) -> bool:
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if _errno_of(current) == errno.EINVAL:
+            text = str(current).lower()
+            if (
+                current.__class__.__name__ == "error"
+                or "baud" in text
+                or "configure port" in text
+                or "invalid argument" in text
+            ):
+                return True
+        text = str(current).lower()
+        if "custom baud" in text and (
+            "invalid argument" in text or "errno 22" in text or "[errno 22]" in text
+        ):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def open_serial(port: str) -> serial.Serial:
+    try:
+        return serial.Serial(port, baudrate=BAUD, timeout=0.05)
+    except Exception as exc:
+        if is_custom_baud_failure(exc):
+            raise RuntimeError(BAUD_SETUP_ERROR) from exc
+        raise
+
+
 def exchange(
     port: str,
     payload: bytes,
@@ -124,7 +174,7 @@ def exchange(
     error: list[BaseException] = []
     lock = threading.Lock()
 
-    with serial.Serial(port, baudrate=BAUD, timeout=0.05) as ser:
+    with open_serial(port) as ser:
         ser.reset_input_buffer()
         ser.reset_output_buffer()
 
