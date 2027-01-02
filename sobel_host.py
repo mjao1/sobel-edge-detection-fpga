@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Desktop GUI that sends a grayscale image to the FPGA and shows the Sobel edge map.
+"""Desktop GUI that sends an RGB image to the FPGA and shows the Sobel edge map.
 
-The board UART is fixed at 3_000_000 baud. This script uses that rate only.
+The board UART is fixed at 6_000_000 baud. This script uses that rate only.
 Images larger than 1280x720 are downscaled to fit, with aspect ratio preserved.
-The script never upscales.
+The script never upscales. The FPGA converts RGB to grayscale.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ except ImportError:
 
 MAX_WIDTH = 1280
 MAX_HEIGHT = 720
-BAUD = 3_000_000
+BAUD = 6_000_000
 SYNC_BYTE = 0xA5
 PREVIEW_W = 420
 PREVIEW_H = 320
@@ -55,8 +55,8 @@ def fit_size(width: int, height: int) -> tuple[int, int]:
     return new_w, new_h
 
 
-def load_gray(path: str) -> Image.Image:
-    img = Image.open(path).convert("L")
+def load_rgb(path: str) -> Image.Image:
+    img = Image.open(path).convert("RGB")
     if img.width < 1 or img.height < 1:
         raise ValueError("image dimensions must be positive")
     fit_w, fit_h = fit_size(img.width, img.height)
@@ -66,7 +66,7 @@ def load_gray(path: str) -> Image.Image:
 
 
 def frame_timeout_s(width: int, height: int) -> float:
-    nbytes = 6 + 2 * width * height
+    nbytes = 6 + 4 * width * height
     bits = nbytes * 10
     return max(2.0, 4.0 * bits / float(BAUD) + 1.0)
 
@@ -91,7 +91,7 @@ def pack_header(width: int, height: int, threshold: int) -> bytes:
 
 
 def prepare_image(path: str) -> Image.Image:
-    return load_gray(path)
+    return load_rgb(path)
 
 
 def partial_edge_image(data: bytes, width: int, height: int) -> tuple[Image.Image, int]:
