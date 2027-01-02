@@ -2,8 +2,8 @@
 
 module tb_proto;
 
-    localparam real BIT_NS = 1000.0 / 3.0;
-    localparam int IDLE_CYCLES = 2000;
+    localparam real BIT_NS = 1000.0 / 6.0;
+    localparam int IDLE_CYCLES = 1600;
 
     logic clk_i;
     logic rst_i;
@@ -110,7 +110,9 @@ module tb_proto;
                     send_header(w, h, t);
                     for (si = 0; si < w * h; si = si + 1) begin
                         pix = ((si % w) < (w / 2)) ? 8'd20 : 8'd200;
+                        send_byte(pix, 0);
                         send_byte(pix, bad_pixel && (si == 3));
+                        send_byte(pix, 0);
                     end
                 end
                 begin
@@ -174,6 +176,8 @@ module tb_proto;
         send_header(8, 8, 40);
         force dut.tx_ready = 1'b0;
         for (gi = 0; gi < 48; gi = gi + 1) begin
+            send_byte((gi % 8) < 4 ? 8'd20 : 8'd200, 0);
+            send_byte((gi % 8) < 4 ? 8'd20 : 8'd200, 0);
             send_byte((gi % 8) < 4 ? 8'd20 : 8'd200, 0);
         end
         wait (dut.fifo_full);

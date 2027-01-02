@@ -1,11 +1,11 @@
 `timescale 1ns / 1ps
 
-// The 8-entry fifo fills when TX is held off, then later frames wrap the pointers.
+// The 2-entry fifo fills when TX is held off, then later frames wrap the pointers.
 
 module tb_fifo_wrap;
 
-    localparam real BIT_NS = 1000.0 / 3.0;
-    localparam int FIFO_DEPTH = 8;
+    localparam real BIT_NS = 1000.0 / 6.0;
+    localparam int FIFO_DEPTH = 2;
 
     logic clk_i;
     logic rst_i;
@@ -22,8 +22,8 @@ module tb_fifo_wrap;
     integer mism;
     logic [7:0] got;
     logic saw_full;
-    logic [3:0] count_at_full;
-    logic [3:0] prev_count;
+    logic [1:0] count_at_full;
+    logic [1:0] prev_count;
 
     fpga_top #(
         .MAX_WIDTH(8),
@@ -43,11 +43,11 @@ module tb_fifo_wrap;
 
     always @(posedge clk_i) begin
         if (!rst_i) begin
-            if (dut.fifo_full && (dut.fifo_count != FIFO_DEPTH[3:0])) begin
+            if (dut.fifo_full && (dut.fifo_count != FIFO_DEPTH[1:0])) begin
                 $display("FAIL: full at count %0d", dut.fifo_count);
                 $finish(1);
             end
-            if (!dut.fifo_full && (dut.fifo_count == FIFO_DEPTH[3:0])) begin
+            if (!dut.fifo_full && (dut.fifo_count == FIFO_DEPTH[1:0])) begin
                 $display("FAIL: count reached depth without full");
                 $finish(1);
             end
@@ -58,7 +58,7 @@ module tb_fifo_wrap;
             if (dut.fifo_full && !saw_full) begin
                 saw_full = 1'b1;
                 count_at_full = dut.fifo_count;
-                if (prev_count != FIFO_DEPTH[3:0] - 4'd1) begin
+                if (prev_count != FIFO_DEPTH[1:0] - 2'd1) begin
                     $display("FAIL: full rose after count %0d", prev_count);
                     $finish(1);
                 end
@@ -118,6 +118,8 @@ module tb_fifo_wrap;
         begin
             for (si = 0; si < 64; si = si + 1) begin
                 send_byte((si % 8) < 4 ? 8'd20 : 8'd200);
+                send_byte((si % 8) < 4 ? 8'd20 : 8'd200);
+                send_byte((si % 8) < 4 ? 8'd20 : 8'd200);
             end
         end
     endtask
@@ -126,6 +128,8 @@ module tb_fifo_wrap;
         begin
             sent = 0;
             while ((sent < 64) && !dut.fifo_full) begin
+                send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
+                send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
                 send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
                 sent = sent + 1;
             end
@@ -186,12 +190,12 @@ module tb_fifo_wrap;
         wait (dut.fifo_full);
         @(posedge clk_i);
         #1;
-        if (!saw_full || (count_at_full != FIFO_DEPTH[3:0]) || (dut.fifo_count != FIFO_DEPTH[3:0])) begin
+        if (!saw_full || (count_at_full != FIFO_DEPTH[1:0]) || (dut.fifo_count != FIFO_DEPTH[1:0])) begin
             $display("FAIL: full rose at count %0d", count_at_full);
             $finish(1);
         end
         repeat (200) @(posedge clk_i);
-        if (dut.fifo_count != FIFO_DEPTH[3:0] || !dut.fifo_full) begin
+        if (dut.fifo_count != FIFO_DEPTH[1:0] || !dut.fifo_full) begin
             $display("FAIL: fifo did not stay full");
             $finish(1);
         end
@@ -203,6 +207,8 @@ module tb_fifo_wrap;
         fork
             begin
                 while (sent < 64) begin
+                    send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
+                    send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
                     send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
                     sent = sent + 1;
                 end

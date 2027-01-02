@@ -26,7 +26,7 @@ jobs:
           python-version: "3.12"
 
       - name: golden model
-        run: python3 -c "from sim.sobel_golden import sobel_edge_map; img=bytes([0]*17*9); out=sobel_edge_map(img,17,9,40); assert len(out)==17*9; assert out==bytes(17*9)"
+        run: python3 -c "from sim.sobel_golden import rgb_to_gray, sobel_rgb_map; assert rgb_to_gray(bytes([255,255,255,255,0,0]))==bytes([255,76]); img=bytes([0]*17*9*3); out=sobel_rgb_map(img,17,9,40); assert out==bytes(17*9)"
 
       - name: install host python packages
         run: |

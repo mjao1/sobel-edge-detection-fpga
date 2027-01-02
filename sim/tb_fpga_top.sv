@@ -3,7 +3,7 @@
 module tb_fpga_top;
 
     localparam int unsigned CLK_HZ = 100_000_000;
-    localparam int unsigned BAUD = 3_000_000;
+    localparam int unsigned BAUD = 6_000_000;
     localparam real CLK_PERIOD = 10.0;
     localparam real BIT_NS = 1.0e9 / BAUD;
 
@@ -25,7 +25,7 @@ module tb_fpga_top;
     string img_path;
     string exp_path;
 
-    logic [7:0] img_mem [0:1280*720-1];
+    logic [7:0] img_mem [0:1280*720*3-1];
     logic [7:0] exp_mem [0:1280*720-1];
     integer reject;
     logic [7:0] rx_byte;
@@ -96,7 +96,7 @@ module tb_fpga_top;
                 $display("FAIL: cannot open %s", path);
                 $finish(1);
             end
-            for (i = 0; i < nbytes; i = i + 1) begin
+            for (i = 0; i < (is_exp ? nbytes : (nbytes * 3)); i = i + 1) begin
                 if (is_exp) begin
                     scan_n = $fscanf(fd, "%h\n", exp_mem[i]);
                 end else begin
@@ -154,7 +154,7 @@ module tb_fpga_top;
                 uart_send_byte(height[7:0]);
                 uart_send_byte(height[15:8]);
                 uart_send_byte(threshold[7:0]);
-                for (si = 0; si < nbytes; si = si + 1) begin
+                for (si = 0; si < nbytes * 3; si = si + 1) begin
                     uart_send_byte(img_mem[si]);
                 end
             end
@@ -181,7 +181,7 @@ module tb_fpga_top;
     end
 
     initial begin
-        #(BIT_NS * 20.0 * (6 + 2 * 1024 * 64));
+        #(BIT_NS * 20.0 * (6 + 4 * 1024 * 64));
         $display("FAIL: global timeout");
         $finish(1);
     end

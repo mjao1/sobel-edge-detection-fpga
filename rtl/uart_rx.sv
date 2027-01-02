@@ -1,9 +1,9 @@
 // UART RX 8N1: 2-FF sync, 16x oversample, mid-bit sample, stop-bit check.
-// Baud tick is a fractional NCO so 100 MHz / 3 Mbaud is exact on average.
+// Baud tick is a fractional NCO so 100 MHz / 6 Mbaud is exact on average.
 
 module uart_rx #(
     parameter int unsigned CLK_HZ = 100_000_000,
-    parameter int unsigned BAUD   = 3_000_000,
+    parameter int unsigned BAUD   = 6_000_000,
     parameter int unsigned OS     = 16
 )(
     input  logic       clk_i,

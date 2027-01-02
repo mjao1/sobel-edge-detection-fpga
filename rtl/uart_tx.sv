@@ -1,9 +1,9 @@
 // UART TX 8N1. NCO phase is kept across bytes so back-to-back frames have no idle gap.
-// Default BAUD is 3_022_500, +0.75% over the 3 Mbaud RX rate.
+// Default BAUD is 6_000_000, the same rate as RX.
 
 module uart_tx #(
     parameter int unsigned CLK_HZ = 100_000_000,
-    parameter int unsigned BAUD   = 3_022_500
+    parameter int unsigned BAUD   = 6_000_000
 )(
     input  logic       clk_i,
     input  logic       rst_i,

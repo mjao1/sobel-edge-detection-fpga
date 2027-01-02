@@ -1,7 +1,16 @@
 #!/usr/bin/env python3
-"""Golden Sobel model matching rtl/sobel_stream.sv."""
+"""Golden RGB-to-gray and Sobel model matching the FPGA."""
 
 from __future__ import annotations
+
+
+def rgb_to_gray(rgb: bytes) -> bytes:
+    if len(rgb) % 3 != 0:
+        raise ValueError(f"rgb length {len(rgb)} is not a multiple of 3")
+    gray = bytearray(len(rgb) // 3)
+    for i in range(0, len(rgb), 3):
+        gray[i // 3] = (77 * rgb[i] + 150 * rgb[i + 1] + 29 * rgb[i + 2]) >> 8
+    return bytes(gray)
 
 
 def sobel_edge_map(pixels: bytes, width: int, height: int, threshold: int) -> bytes:
@@ -29,6 +38,12 @@ def sobel_edge_map(pixels: bytes, width: int, height: int, threshold: int) -> by
             mag = abs(gx) + abs(gy)
             out[y * width + x] = 0xFF if mag > threshold else 0x00
     return bytes(out)
+
+
+def sobel_rgb_map(rgb: bytes, width: int, height: int, threshold: int) -> bytes:
+    if len(rgb) != width * height * 3:
+        raise ValueError(f"expected {width * height * 3} rgb bytes, got {len(rgb)}")
+    return sobel_edge_map(rgb_to_gray(rgb), width, height, threshold)
 
 
 def pack_header(width: int, height: int, threshold: int) -> bytes:

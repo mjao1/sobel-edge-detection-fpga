@@ -1,12 +1,12 @@
-// Nexys A7-100T top: UART RX, streaming Sobel, 8-entry result fifo, UART TX.
+// Nexys A7-100T top: UART RX, RGB assemble, grayscale, streaming Sobel, 2-entry result fifo, UART TX.
 
 module fpga_top #(
     parameter int unsigned CLK_HZ     = 100_000_000,
-    parameter int unsigned BAUD       = 3_000_000,
-    parameter int unsigned TX_BAUD    = 3_022_500,
+    parameter int unsigned BAUD       = 6_000_000,
+    parameter int unsigned TX_BAUD    = 6_000_000,
     parameter int unsigned MAX_WIDTH  = 1280,
     parameter int unsigned MAX_HEIGHT = 720,
-    parameter int unsigned FIFO_DEPTH = 8,
+    parameter int unsigned FIFO_DEPTH = 2,
     parameter int unsigned IDLE_MS    = 500,
     parameter int unsigned IDLE_CYCLES = 0
 )(
@@ -22,6 +22,12 @@ module fpga_top #(
     logic [7:0] rx_data;
     logic rx_valid;
     logic rx_frame_err;
+    logic payload;
+    logic rgb_valid;
+    logic [7:0] rgb_r;
+    logic [7:0] rgb_g;
+    logic [7:0] rgb_b;
+    logic [7:0] gray;
 
     logic pixel_valid;
     logic [7:0] pixel_data;
@@ -59,6 +65,26 @@ module fpga_top #(
         .frame_err_o(rx_frame_err)
     );
 
+    pixel_asm u_pixel_asm (
+        .clk_i(clk_i),
+        .rst_i(rst_sync_q),
+        .clear_i(frame_abort || frame_start),
+        .enable_i(payload),
+        .byte_i(rx_data),
+        .byte_valid_i(rx_valid || (rx_frame_err && payload)),
+        .rgb_valid_o(rgb_valid),
+        .r_o(rgb_r),
+        .g_o(rgb_g),
+        .b_o(rgb_b)
+    );
+
+    gray_unit u_gray_unit (
+        .r_i(rgb_r),
+        .g_i(rgb_g),
+        .b_i(rgb_b),
+        .y_o(gray)
+    );
+
     frame_ctrl #(
         .MAX_WIDTH(MAX_WIDTH),
         .MAX_HEIGHT(MAX_HEIGHT),
@@ -72,6 +98,8 @@ module fpga_top #(
         .rx_valid_i(rx_valid),
         .rx_frame_err_i(rx_frame_err),
         .pixel_ready_i(pixel_ready),
+        .pix_valid_i(rgb_valid),
+        .pix_data_i(gray),
         .frame_done_i(frame_done_q && (fifo_count == '0)),
         .pixel_valid_o(pixel_valid),
         .pixel_data_o(pixel_data),
@@ -81,7 +109,8 @@ module fpga_top #(
         .threshold_o(threshold),
         .pixel_total_o(pixel_total),
         .pixel_total_m1_o(pixel_total_m1),
-        .abort_o(frame_abort)
+        .abort_o(frame_abort),
+        .payload_o(payload)
     );
 
     sobel_stream #(

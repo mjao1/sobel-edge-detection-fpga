@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Desktop GUI that sends a grayscale image to the FPGA and shows the Sobel edge map.
+"""Desktop GUI that sends an RGB image to the FPGA and shows the Sobel edge map.
 
-The board UART is fixed at 3_000_000 baud. This script uses that rate only.
+The board UART is fixed at 6_000_000 baud. This script uses that rate only.
 Images larger than 1280x720 are downscaled to fit, with aspect ratio preserved.
-The script never upscales.
+The script never upscales. The FPGA converts RGB to grayscale.
 """
 
 from __future__ import annotations
 
+import errno
 import queue
 import sys
 import threading
@@ -36,7 +37,7 @@ except ImportError:
 
 MAX_WIDTH = 1280
 MAX_HEIGHT = 720
-BAUD = 3_000_000
+BAUD = 6_000_000
 SYNC_BYTE = 0xA5
 PREVIEW_W = 420
 PREVIEW_H = 320
@@ -55,8 +56,8 @@ def fit_size(width: int, height: int) -> tuple[int, int]:
     return new_w, new_h
 
 
-def load_gray(path: str) -> Image.Image:
-    img = Image.open(path).convert("L")
+def load_rgb(path: str) -> Image.Image:
+    img = Image.open(path).convert("RGB")
     if img.width < 1 or img.height < 1:
         raise ValueError("image dimensions must be positive")
     fit_w, fit_h = fit_size(img.width, img.height)
@@ -66,7 +67,7 @@ def load_gray(path: str) -> Image.Image:
 
 
 def frame_timeout_s(width: int, height: int) -> float:
-    nbytes = 6 + 2 * width * height
+    nbytes = 6 + 4 * width * height
     bits = nbytes * 10
     return max(2.0, 4.0 * bits / float(BAUD) + 1.0)
 
@@ -91,7 +92,7 @@ def pack_header(width: int, height: int, threshold: int) -> bytes:
 
 
 def prepare_image(path: str) -> Image.Image:
-    return load_gray(path)
+    return load_rgb(path)
 
 
 def partial_edge_image(data: bytes, width: int, height: int) -> tuple[Image.Image, int]:
@@ -113,6 +114,55 @@ def send_frame(
     return exchange(port, payload, img.width * img.height, timeout_s, progress)
 
 
+BAUD_SETUP_ERROR = (
+    "pyserial can't set 6,000,000 baud. "
+    "Install pyserial from git with "
+    "`pip install git+https://github.com/pyserial/pyserial` "
+    "until a release includes the fix from pyserial PR #808."
+)
+
+
+def _errno_of(exc: BaseException) -> int | None:
+    value = getattr(exc, "errno", None)
+    if isinstance(value, int):
+        return value
+    if exc.args and isinstance(exc.args[0], int):
+        return exc.args[0]
+    return None
+
+
+def is_custom_baud_failure(exc: BaseException) -> bool:
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if _errno_of(current) == errno.EINVAL:
+            text = str(current).lower()
+            if (
+                current.__class__.__name__ == "error"
+                or "baud" in text
+                or "configure port" in text
+                or "invalid argument" in text
+            ):
+                return True
+        text = str(current).lower()
+        if "custom baud" in text and (
+            "invalid argument" in text or "errno 22" in text or "[errno 22]" in text
+        ):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def open_serial(port: str) -> serial.Serial:
+    try:
+        return serial.Serial(port, baudrate=BAUD, timeout=0.05)
+    except Exception as exc:
+        if is_custom_baud_failure(exc):
+            raise RuntimeError(BAUD_SETUP_ERROR) from exc
+        raise
+
+
 def exchange(
     port: str,
     payload: bytes,
@@ -124,7 +174,7 @@ def exchange(
     error: list[BaseException] = []
     lock = threading.Lock()
 
-    with serial.Serial(port, baudrate=BAUD, timeout=0.05) as ser:
+    with open_serial(port) as ser:
         ser.reset_input_buffer()
         ser.reset_output_buffer()
 

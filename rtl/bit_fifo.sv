@@ -1,8 +1,8 @@
-// 8-entry by 1-bit result fifo. Storage is registers, not block RAM.
+// 2-entry by 1-bit result fifo. Storage is registers, not block RAM.
 // The head bit is visible while the fifo is not empty.
 
 module bit_fifo #(
-    parameter int unsigned DEPTH = 8
+    parameter int unsigned DEPTH = 2
 )(
     input  logic clk_i,
     input  logic rst_i,

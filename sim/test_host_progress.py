@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import struct
 import sys
@@ -11,6 +12,11 @@ import threading
 import time
 from pathlib import Path
 
+try:
+    import termios
+except ImportError:
+    termios = None
+
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "sim"))
 
 import sobel_host  # noqa: E402
-from sobel_golden import sobel_edge_map  # noqa: E402
+from sobel_golden import sobel_rgb_map  # noqa: E402
 from sobel_host import partial_edge_image  # noqa: E402
 
 
@@ -98,10 +104,10 @@ class PacedSerial:
             self._height = self._header[3] | (self._header[4] << 8)
             self._threshold = self._header[5]
         self._pixels.extend(data)
-        if len(self._pixels) < self._width * self._height:
+        if len(self._pixels) < self._width * self._height * 3:
             return
-        self._result = sobel_edge_map(
-            bytes(self._pixels[: self._width * self._height]),
+        self._result = sobel_rgb_map(
+            bytes(self._pixels[: self._width * self._height * 3]),
             self._width,
             self._height,
             self._threshold,
@@ -124,7 +130,12 @@ def make_image(path: Path, width: int, height: int) -> Image.Image:
     for y in range(height):
         for x in range(width):
             pix[y * width + x] = 20 if x < width // 2 else 200
-    img = Image.frombytes("L", (width, height), bytes(pix))
+    rgb = bytearray(width * height * 3)
+    for i, value in enumerate(pix):
+        rgb[3 * i] = value
+        rgb[3 * i + 1] = value
+        rgb[3 * i + 2] = value
+    img = Image.frombytes("RGB", (width, height), bytes(rgb))
     img.save(path)
     return img
 
@@ -156,6 +167,8 @@ def check_progress_callback() -> None:
             seen.append(len(data))
 
         def factory(port: str, baudrate: int, timeout: float) -> PacedSerial:
+            if baudrate != sobel_host.BAUD:
+                raise SystemExit(f"host opened baud {baudrate}, want {sobel_host.BAUD}")
             serial_port = PacedSerial(port, baudrate, timeout)
             ports.append(serial_port)
             return serial_port
@@ -174,7 +187,7 @@ def check_progress_callback() -> None:
     if got_header != want_header:
         raise SystemExit(f"header mismatch: got {got_header.hex()} want {want_header.hex()}")
 
-    expected = sobel_edge_map(img.tobytes(), width, height, threshold)
+    expected = sobel_rgb_map(img.tobytes(), width, height, threshold)
     if result != expected:
         raise SystemExit("paced loopback result mismatch")
     if not seen:
@@ -213,9 +226,9 @@ def check_loopback() -> None:
                     if not chunk:
                         return
                     buf.extend(chunk)
-                    if not result and len(buf) >= 6 + width * height:
-                        pixels = bytes(buf[6 : 6 + width * height])
-                        result = sobel_edge_map(pixels, width, height, threshold)
+                    if not result and len(buf) >= 6 + width * height * 3:
+                        pixels = bytes(buf[6 : 6 + width * height * 3])
+                        result = sobel_rgb_map(pixels, width, height, threshold)
                     if result and sent < len(result):
                         n = os.write(master, result[sent:])
                         sent += n
@@ -231,7 +244,7 @@ def check_loopback() -> None:
             os.close(master)
             os.close(slave)
             thread.join(timeout=1)
-        if got != sobel_edge_map(img.tobytes(), width, height, threshold):
+        if got != sobel_rgb_map(img.tobytes(), width, height, threshold):
             raise SystemExit("loopback image mismatch")
         got_header = bytes(buf[:6])
         want_header = expected_header(width, height, threshold)
@@ -286,9 +299,9 @@ def check_header_high_bytes() -> None:
                 if not chunk:
                     return
                 buf.extend(chunk)
-                if not result and len(buf) >= 6 + width * height:
-                    pixels = bytes(buf[6 : 6 + width * height])
-                    result = sobel_edge_map(pixels, width, height, threshold)
+                if not result and len(buf) >= 6 + width * height * 3:
+                    pixels = bytes(buf[6 : 6 + width * height * 3])
+                    result = sobel_rgb_map(pixels, width, height, threshold)
                 if result and sent < len(result):
                     n = os.write(master, result[sent:])
                     sent += n
@@ -308,6 +321,65 @@ def check_header_high_bytes() -> None:
     if got_header != want_header:
         raise SystemExit(f"loopback header mismatch: got {got_header.hex()} want {want_header.hex()}")
     print(f"HEADER high bytes {got_header.hex()}", flush=True)
+
+
+def check_rgb_prepare() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "palette.png"
+        pal = Image.new("P", (4, 3))
+        pal.putpalette([20, 40, 60] * 256)
+        pal.save(path)
+        img = sobel_host.prepare_image(str(path))
+        if img.mode != "RGB" or img.size != (4, 3):
+            raise SystemExit(f"palette prepare got {img.mode} {img.size}")
+        path = Path(tmp) / "alpha.png"
+        Image.new("RGBA", (5, 2), (9, 8, 7, 128)).save(path)
+        img = sobel_host.prepare_image(str(path))
+        if img.mode != "RGB" or img.getpixel((0, 0)) != (9, 8, 7):
+            raise SystemExit(f"alpha prepare got {img.mode} {img.getpixel((0, 0))}")
+        path = Path(tmp) / "big.png"
+        Image.new("RGB", (1600, 900), (1, 2, 3)).save(path)
+        img = sobel_host.prepare_image(str(path))
+        if img.size != (1280, 720):
+            raise SystemExit(f"resize got {img.size}")
+    print("RGB prepare matched", flush=True)
+
+
+def check_custom_baud_error() -> None:
+    missing = sobel_host.serial.SerialException(2, "could not open port /dev/missing: [Errno 2] No such file or directory")
+    denied = sobel_host.serial.SerialException(13, "could not open port /dev/ttyUSB0: [Errno 13] Permission denied")
+    if sobel_host.is_custom_baud_failure(missing) or sobel_host.is_custom_baud_failure(denied):
+        raise SystemExit("port missing or permission errors were classified as a baud failure")
+
+    failures: list[BaseException] = []
+    if termios is not None:
+        failures.append(termios.error(errno.EINVAL, "Invalid argument"))
+    wrapped = sobel_host.serial.SerialException("Could not configure port: (22, 'Invalid argument')")
+    wrapped.__cause__ = OSError(errno.EINVAL, "Invalid argument")
+    failures.append(wrapped)
+    failures.append(ValueError("Failed to set custom baud rate (6000000): [Errno 22] Invalid argument"))
+    for exc in failures:
+        if not sobel_host.is_custom_baud_failure(exc):
+            raise SystemExit(f"custom baud failure was not classified: {exc!r}")
+
+    class BoomSerial:
+        def __init__(self, port: str, baudrate: int, timeout: float) -> None:
+            del port, baudrate, timeout
+            raise ValueError("Failed to set custom baud rate (6000000): [Errno 22] Invalid argument")
+
+    original = sobel_host.serial.Serial
+    sobel_host.serial.Serial = BoomSerial  # type: ignore[misc, assignment]
+    try:
+        sobel_host.open_serial("fake")
+    except RuntimeError as exc:
+        message = str(exc)
+    else:
+        raise SystemExit("open_serial did not raise the baud setup error")
+    finally:
+        sobel_host.serial.Serial = original  # type: ignore[misc]
+    if "can't set 6,000,000 baud" not in message or "pyserial/pyserial" not in message:
+        raise SystemExit(f"baud setup message mismatch: {message}")
+    print("BAUD setup error matched", flush=True)
 
 
 def check_gui_partial() -> None:
@@ -364,6 +436,8 @@ def check_gui_partial() -> None:
 
 def main() -> int:
     check_partial_image()
+    check_custom_baud_error()
+    check_rgb_prepare()
     check_progress_callback()
     check_loopback()
     check_header_high_bytes()
