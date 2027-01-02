@@ -1,6 +1,6 @@
 ## Project Overview
 
-A Sobel edge detector in synthesizable SystemVerilog on a Nexys A7-100T. The Python host streams RGB pixels over UART. The FPGA converts each pixel to grayscale and returns a binary edge map.
+A Sobel edge detector in synthesizable SystemVerilog on a Nexys A7-100T. The Python host streams RGB pixels over UART. The FPGA returns a binary edge map.
 
 <p align="center">
   <img src="assets/sobel-edge-detection-fpga-diagram.png" width="100%" alt="Sobel FPGA block diagram">
@@ -9,7 +9,7 @@ A Sobel edge detector in synthesizable SystemVerilog on a Nexys A7-100T. The Pyt
 ## Architecture Overview
 
 - Input is an RGB image, max 1280 x 720. The FPGA computes `Y = (77*R + 150*G + 29*B) >> 8`
-- The filter is a 3x3 Sobel window with two line buffers of 1280 pixels
+- The filter is a 3x3 Sobel window
 - Edges are found when `|Gx| + |Gy|` is greater than the threshold
 - Border pixels are `0x00`
 
@@ -24,15 +24,9 @@ The host sends a 6-byte header, then `width * height` RGB pixels, 3 bytes each i
 | 3-4 | Height, unsigned 16-bit little-endian |
 | 5 | Threshold |
 
-The FPGA returns `width * height` bytes. The link is 8N1 at 6,000,000 baud both ways.
-
-If a header or pixel state sees no byte for 500 ms, the frame is aborted and the parser returns to sync.
-
-Result bits sit in a 2-entry by 1-bit FIFO. TX expands each bit to `0x00` or `0xFF`.
+The FPGA returns `width * height` bytes. The link is 8N1 at 6,000,000 baud both ways. TX expands each bit to `0x00` or `0xFF`.
 
 ## FPGA demo (Nexys A7-100T, `xc7a100tcsg324-1`)
-
-Run `python sobel_host.py`, send an image over the board USB-UART bridge, and save the edge map.
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/eb4df749-3f88-41db-a133-1d473dd258ef" width="49%" alt="Highway input"/> <img src="https://github.com/user-attachments/assets/365c8a94-5303-476b-af10-55445f00e54d" width="50%" alt="Highway edges"/>
@@ -58,23 +52,23 @@ Run `python sobel_host.py`, send an image over the board USB-UART bridge, and sa
 
 ```
 sobel-edge-detection-fpga/
-├── rtl/                 # UART, frame parser, Sobel stream, result FIFO
-├── constraints/         # Nexys A7 pin constraints
-├── sim/                 # Icarus testbenches and the Python golden model
-├── sobel_host.py        # Desktop window that sends an image and shows the edge map
-└── requirements.txt     # pyserial and Pillow
+├── rtl/
+├── constraints/
+├── sim/
+├── sobel_host.py
+└── requirements.txt
 ```
 
 ## RTL Implementation
 
-- **fpga_top**: Board top level. Synchronizes reset, connects UART RX, the pixel assembler, the gray unit, the frame parser, the Sobel stream, the result FIFO, and UART TX
-- **uart_rx**: 8N1 receiver with a 2-FF synchronizer, 16x oversampling, and a stop-bit check
-- **uart_tx**: 8N1 transmitter. The fractional NCO keeps phase across bytes
-- **pixel_asm**: Collects three UART bytes into one RGB pixel
-- **gray_unit**: Computes `Y = (77*R + 150*G + 29*B) >> 8`
-- **frame_ctrl**: Checks the size limits and streams assembled pixels
-- **sobel_stream**: Builds the 3x3 window and writes each result bit
-- **bit_fifo**: Holds result bits until UART TX accepts them
+- **fpga_top**
+- **uart_rx**
+- **uart_tx**
+- **pixel_asm**
+- **gray_unit**
+- **frame_ctrl**
+- **sobel_stream**
+- **bit_fifo**
 
 ## FPGA Implementation (`xc7a100tcsg324-1`)
 
@@ -107,11 +101,7 @@ sobel-edge-detection-fpga/
 
 ## Simulation
 
-CI runs the same lint and simulation commands:
-
 ```bash
 verilator --lint-only -Wall --top-module fpga_top rtl/*.sv
 python3 sim/run_tests.py
 ```
-
-A passing run prints `ALL PASS`.
