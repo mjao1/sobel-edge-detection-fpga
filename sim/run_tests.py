@@ -188,6 +188,32 @@ def main() -> int:
     sys.stderr.write(proc.stderr)
     if sim_failed(proc) or "PASS: serial short frame" not in proc.stdout:
         raise SystemExit("serial short frame failed")
+
+    serial_wh = OUT / "tb_serial_wh.vvp"
+    compile_tb(SIM / "tb_serial_wh.sv", serial_wh)
+    for width, height in ((3, 5), (4, 6), (5, 8)):
+        img = make_color(width, height)
+        tag = f"{width}x{height}"
+        write_mem(OUT / f"img_{tag}.mem", img)
+        write_mem(OUT / f"exp_{tag}.mem", sobel_rgb_map(img, width, height, 40))
+        proc = subprocess.run(
+            [
+                "vvp",
+                str(serial_wh),
+                f"+WIDTH={width}",
+                f"+HEIGHT={height}",
+                "+THRESH=40",
+                f"+IMG={OUT / f'img_{tag}.mem'}",
+                f"+EXP={OUT / f'exp_{tag}.mem'}",
+            ],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+        )
+        sys.stdout.write(proc.stdout)
+        sys.stderr.write(proc.stderr)
+        if sim_failed(proc) or f"PASS: serial {width}x{height}" not in proc.stdout:
+            raise SystemExit(f"serial {tag} failed")
     unit = OUT / "tb_rgb_units.vvp"
     compile_tb(SIM / "tb_rgb_units.sv", unit)
     proc = subprocess.run(["vvp", str(unit)], cwd=ROOT, text=True, capture_output=True)

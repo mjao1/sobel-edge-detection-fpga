@@ -86,6 +86,11 @@ module tb_serial_short;
                 $display("FAIL: fifo overflow");
                 $finish(1);
             end
+            if (dut.fifo_full && (dut.u_sobel_stream.pix_state_q == 4'd6) &&
+                dut.u_sobel_stream.window_valid && !dut.u_sobel_stream.is_border_q) begin
+                $display("FAIL: interior result arrived while fifo full");
+                $finish(1);
+            end
         end
     end
 
