@@ -24,11 +24,11 @@ The host sends a 6-byte header, then `width * height` RGB pixels, 3 bytes each i
 | 3-4 | Height, unsigned 16-bit little-endian |
 | 5 | Threshold |
 
-The FPGA returns `width * height` bytes. The link is 8N1 at 6,000,000 baud both ways. That rate is exact on the FT2232H as 12 MHz / 2 and on the FPGA NCO. TX has 3:1 slack because RX takes 3 bytes per pixel and TX sends 1.
+The FPGA returns `width * height` bytes. The link is 8N1 at 6,000,000 baud both ways.
 
 If a header or pixel state sees no byte for 500 ms, the frame is aborted and the parser returns to sync.
 
-Result bits sit in a 2-entry by 1-bit FIFO. TX drains faster than RGB pixels arrive, and a row wrap only queues the border pair behind the byte already in TX. TX expands each bit to `0x00` or `0xFF`.
+Result bits sit in a 2-entry by 1-bit FIFO. TX expands each bit to `0x00` or `0xFF`.
 
 ## FPGA demo (Nexys A7-100T, `xc7a100tcsg324-1`)
 
@@ -53,10 +53,6 @@ Run `python sobel_host.py`, send an image over the board USB-UART bridge, and sa
    ```bash
    python sobel_host.py
    ```
-
-The host downscales a larger image to fit and keeps the aspect ratio. If opening the port fails because pyserial can't set 6,000,000 baud, install pyserial from git with `pip install git+https://github.com/pyserial/pyserial` until a release includes the fix from pyserial PR #808.
-
-Choose the serial port, open an image, set the threshold, and press **Run**. The threshold is 0–255 and defaults to 128. While the frame is running, the edge panel shows each complete row as it arrives. **Save edges** writes the returned edge map.
 
 ## Project Structure
 
@@ -118,4 +114,4 @@ verilator --lint-only -Wall --top-module fpga_top rtl/*.sv
 python3 sim/run_tests.py
 ```
 
-`sim/run_tests.py` builds the golden edge maps from RGB with the same integer gray formula and runs the UART testbench. The 1280x720 frame is checked on a fast path that injects RGB bytes only when the result FIFO is not full. The script also runs the pixel assembler and gray unit test, the protocol test, the FIFO wrap test, and a 1280x8 bit-serial frame that checks interior FIFO fill <= 2 after the startup drain. A passing run prints `ALL PASS`.
+A passing run prints `ALL PASS`.
