@@ -3,7 +3,7 @@
 module tb_proto;
 
     localparam real BIT_NS = 1000.0 / 6.0;
-    localparam int IDLE_CYCLES = 2000;
+    localparam int IDLE_CYCLES = 1600;
 
     logic clk_i;
     logic rst_i;
@@ -184,6 +184,10 @@ module tb_proto;
         release dut.tx_ready;
         wait (uart_tx_o === 1'b0);
         wait (dut.frame_abort === 1'b1);
+        if (uart_tx_o !== 1'b0) begin
+            $display("FAIL: abort did not land mid TX byte");
+            $finish(1);
+        end
         @(posedge clk_i);
         repeat (2) @(posedge clk_i);
         if (uart_tx_o !== 1'b1) begin
