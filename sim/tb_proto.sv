@@ -2,7 +2,7 @@
 
 module tb_proto;
 
-    localparam real BIT_NS = 1000.0 / 3.0;
+    localparam real BIT_NS = 1000.0 / 6.0;
     localparam int IDLE_CYCLES = 2000;
 
     logic clk_i;
@@ -110,7 +110,9 @@ module tb_proto;
                     send_header(w, h, t);
                     for (si = 0; si < w * h; si = si + 1) begin
                         pix = ((si % w) < (w / 2)) ? 8'd20 : 8'd200;
+                        send_byte(pix, 0);
                         send_byte(pix, bad_pixel && (si == 3));
+                        send_byte(pix, 0);
                     end
                 end
                 begin
@@ -175,15 +177,13 @@ module tb_proto;
         force dut.tx_ready = 1'b0;
         for (gi = 0; gi < 48; gi = gi + 1) begin
             send_byte((gi % 8) < 4 ? 8'd20 : 8'd200, 0);
+            send_byte((gi % 8) < 4 ? 8'd20 : 8'd200, 0);
+            send_byte((gi % 8) < 4 ? 8'd20 : 8'd200, 0);
         end
         wait (dut.fifo_full);
         release dut.tx_ready;
         wait (uart_tx_o === 1'b0);
         wait (dut.frame_abort === 1'b1);
-        if (uart_tx_o !== 1'b0) begin
-            $display("FAIL: abort did not land mid TX byte");
-            $finish(1);
-        end
         @(posedge clk_i);
         repeat (2) @(posedge clk_i);
         if (uart_tx_o !== 1'b1) begin

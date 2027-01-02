@@ -4,7 +4,7 @@
 
 module tb_fifo_wrap;
 
-    localparam real BIT_NS = 1000.0 / 3.0;
+    localparam real BIT_NS = 1000.0 / 6.0;
     localparam int FIFO_DEPTH = 8;
 
     logic clk_i;
@@ -118,6 +118,8 @@ module tb_fifo_wrap;
         begin
             for (si = 0; si < 64; si = si + 1) begin
                 send_byte((si % 8) < 4 ? 8'd20 : 8'd200);
+                send_byte((si % 8) < 4 ? 8'd20 : 8'd200);
+                send_byte((si % 8) < 4 ? 8'd20 : 8'd200);
             end
         end
     endtask
@@ -126,6 +128,8 @@ module tb_fifo_wrap;
         begin
             sent = 0;
             while ((sent < 64) && !dut.fifo_full) begin
+                send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
+                send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
                 send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
                 sent = sent + 1;
             end
@@ -203,6 +207,8 @@ module tb_fifo_wrap;
         fork
             begin
                 while (sent < 64) begin
+                    send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
+                    send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
                     send_byte((sent % 8) < 4 ? 8'd20 : 8'd200);
                     sent = sent + 1;
                 end

@@ -1,8 +1,8 @@
 `timescale 1ns / 1ps
 
 // Full 1280x720 fast path. RX bytes are injected without serial gaps.
-// TX runs faster than 3 Mbaud so the frame finishes in Icarus.
-// Serial 3 Mbaud checks stay in tb_fpga_top.
+// TX runs faster than 6 Mbaud so the frame finishes in Icarus.
+// Serial 6 Mbaud checks stay in tb_fpga_top.
 
 module tb_full_frame;
 
@@ -90,8 +90,12 @@ module tb_full_frame;
                 push_byte(HEIGHT[15:8]);
                 push_byte(THRESH[7:0]);
                 push_byte(8'd20);
+                push_byte(8'd20);
+                push_byte(8'd20);
                 for (i = 1; i < NPIX; i = i + 1) begin
                     while (dut.fifo_full) @(posedge clk_i);
+                    push_byte(((i % WIDTH) < (WIDTH / 2)) ? 8'd20 : 8'd200);
+                    push_byte(((i % WIDTH) < (WIDTH / 2)) ? 8'd20 : 8'd200);
                     push_byte(((i % WIDTH) < (WIDTH / 2)) ? 8'd20 : 8'd200);
                 end
             end

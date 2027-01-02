@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
-// 1280x8 frame with bit-serial RX at 3,000,000 baud and zero inter-byte gap.
-// TX runs at 3,022,500 baud.
+// 1280x8 frame with bit-serial RX at 6,000,000 baud and zero inter-byte gap.
+// TX runs at 6,000,000 baud. Each pixel is three RGB bytes.
 // overall_max is the highest fifo count in the frame.
 // rx_peak is the highest fifo count after the first-row backpressure phase ends.
 // That phase starts at frame_start and ends once every first-row result has
@@ -16,8 +16,8 @@ module tb_serial_short;
     localparam int HEIGHT = 8;
     localparam int NPIX = WIDTH * HEIGHT;
     localparam int THRESH = 40;
-    localparam real RX_BIT_NS = 1.0e9 / 3_000_000.0;
-    localparam real TX_BIT_NS = 1.0e9 / 3_022_500.0;
+    localparam real RX_BIT_NS = 1.0e9 / 6_000_000.0;
+    localparam real TX_BIT_NS = 1.0e9 / 6_000_000.0;
 
     logic clk_i;
     logic rst_i;
@@ -164,6 +164,8 @@ module tb_serial_short;
                 send_byte(THRESH[7:0]);
                 for (i = 0; i < NPIX; i = i + 1) begin
                     send_byte(((i % WIDTH) < (WIDTH / 2)) ? 8'd20 : 8'd200);
+                    send_byte(((i % WIDTH) < (WIDTH / 2)) ? 8'd20 : 8'd200);
+                    send_byte(((i % WIDTH) < (WIDTH / 2)) ? 8'd20 : 8'd200);
                 end
             end
             begin
@@ -206,7 +208,7 @@ module tb_serial_short;
     end
 
     initial begin
-        #80_000_000;
+        #120_000_000;
         $display("FAIL: serial short timeout");
         $finish(1);
     end
