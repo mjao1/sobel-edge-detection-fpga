@@ -1,7 +1,8 @@
 // Frame protocol FSM: hunt for sync, parse header, then stream W*H pixels.
-// A bad stop bit in the pixel state still counts as a pixel so the frame stays aligned.
-// Mid-frame idle of 500 ms returns to sync hunt and aborts the frame.
-// One byte that arrives while the result fifo drains is held for the next header.
+// Payload pixels arrive already assembled. A bad stop bit still counts as a byte
+// so the RGB triple stays aligned. Mid-frame idle of 500 ms returns to sync hunt
+// and aborts the frame. One header byte that arrives while the result fifo drains
+// is held for the next header.
 
 module frame_ctrl #(
     parameter int unsigned MAX_WIDTH  = 1280,
@@ -16,6 +17,8 @@ module frame_ctrl #(
     input  logic        rx_valid_i,
     input  logic        rx_frame_err_i,
     input  logic        pixel_ready_i,
+    input  logic        pix_valid_i,
+    input  logic [7:0]  pix_data_i,
     input  logic        frame_done_i,
 
     output logic        pixel_valid_o,
@@ -26,7 +29,8 @@ module frame_ctrl #(
     output logic [7:0]  threshold_o,
     output logic [31:0] pixel_total_o,
     output logic [31:0] pixel_total_m1_o,
-    output logic        abort_o
+    output logic        abort_o,
+    output logic        payload_o
 );
 
     localparam logic [7:0] SYNC_BYTE = 8'hA5;
@@ -88,7 +92,8 @@ module frame_ctrl #(
                      (height_q != 16'd0) && (height_q <= MAX_HEIGHT[15:0]);
     assign thresh_wait = (state_q == ST_THRESH) && dims_ok && !pixel_total_valid_q;
     assign rx_take = rx_hold_valid_q && (state_q != ST_WAIT_DONE) && !thresh_wait &&
-                     ((state_q != ST_PIXELS) || !pixel_hold_valid_q);
+                     (state_q != ST_PIXELS);
+    assign payload_o = (state_q == ST_PIXELS);
     assign pixel_valid_o = pixel_hold_valid_q;
     assign pixel_data_o = pixel_hold_q;
     assign width_o = width_q;
@@ -120,11 +125,7 @@ module frame_ctrl #(
             rx_hold_valid_d = 1'b0;
         end
 
-        if (rx_valid_i && (!rx_hold_valid_q || rx_take)) begin
-            rx_hold_d = rx_data_i;
-            rx_hold_valid_d = 1'b1;
-        end
-        if (rx_frame_err_i && (state_q == ST_PIXELS) && (!rx_hold_valid_q || rx_take)) begin
+        if (rx_valid_i && (state_q != ST_PIXELS) && (!rx_hold_valid_q || rx_take)) begin
             rx_hold_d = rx_data_i;
             rx_hold_valid_d = 1'b1;
         end
@@ -184,8 +185,8 @@ module frame_ctrl #(
             end
 
             ST_PIXELS: begin
-                if (rx_take && pixel_total_valid_q) begin
-                    pixel_hold_d = rx_hold_q;
+                if (pix_valid_i && pixel_total_valid_q && (!pixel_hold_valid_q || pixel_fire)) begin
+                    pixel_hold_d = pix_data_i;
                     pixel_hold_valid_d = 1'b1;
                     if (pixel_cnt_q == pixel_total_m1_q) begin
                         state_d = ST_WAIT_DONE;
