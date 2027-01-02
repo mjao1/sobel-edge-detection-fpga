@@ -52,23 +52,23 @@ The FPGA returns `width * height` bytes. The link is 8N1 at 6,000,000 baud both 
 
 ```
 sobel-edge-detection-fpga/
-├── rtl/
-├── constraints/
-├── sim/
-├── sobel_host.py
-└── requirements.txt
+├── rtl/                 # UART, frame parser, Sobel stream, result FIFO
+├── constraints/         # Nexys A7 pin constraints
+├── sim/                 # Icarus testbenches and the Python golden model
+├── sobel_host.py        # Desktop window that sends an image and shows the edge map
+└── requirements.txt     # pyserial and Pillow
 ```
 
 ## RTL Implementation
 
-- **fpga_top**
-- **uart_rx**
-- **uart_tx**
-- **pixel_asm**
-- **gray_unit**
-- **frame_ctrl**
-- **sobel_stream**
-- **bit_fifo**
+- **fpga_top**: Board top level
+- **uart_rx**: 8N1 receiver
+- **uart_tx**: 8N1 transmitter
+- **pixel_asm**: Collects three UART bytes into one RGB pixel
+- **gray_unit**: Converts RGB to grayscale
+- **frame_ctrl**: Checks the size limits and streams assembled pixels
+- **sobel_stream**: Builds the 3x3 window and writes each result bit
+- **bit_fifo**: Holds result bits until UART TX accepts them
 
 ## FPGA Implementation (`xc7a100tcsg324-1`)
 
